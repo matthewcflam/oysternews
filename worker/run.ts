@@ -36,6 +36,13 @@ export function stampOfDate(date: Date): string {
   );
 }
 
+// GDELT feature ids whose name is wrong but whose coordinates are right. 531871 is Washington DC
+// (38.895, -77.036, adm1 USDC), which GDELT names "Washington, Washington": the human judge marked
+// all 5 such rows of c29ce-90 WRONG for the label alone (DESIGN.md#placement). Display only.
+export const LABEL_OVERRIDES: Readonly<Record<string, string>> = {
+  "531871": "Washington, District of Columbia, United States",
+};
+
 export function toPlaced(
   article: Article,
   placement: Placement,
@@ -56,7 +63,7 @@ export function toPlaced(
     countryCode: location.countryCode,
     regionId: placement.kind === "CONTAINER" ? placement.regionId : "",
     adm1: location.adm1Code,
-    placeName: location.name,
+    placeName: LABEL_OVERRIDES[location.featureId] ?? location.name,
     sourceCountry: sourceCountry(article.domain, data),
     tier1: data.tier1.has(article.domain),
   };

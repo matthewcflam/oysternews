@@ -451,6 +451,19 @@ them reliably. Controls 54.3% [38.2, 69.5] (Claude-judged; `PUBLISHED_ACCURACY`
 unchanged). The draw tool should dedupe by normalised headline before any
 further paired draw.
 
+### Washington DC label (2026-12-30)
+
+GDELT names its Washington DC feature (531871, at 38.895, -77.036, adm1
+USDC) "Washington, Washington, United States", so DC stories read as Washington
+*state*. Every one of the 37 occurrences across the audit samples has that
+feature and code. On the human-judged random draw c29ce-90 it was 5 of 90 rows,
+all WRONG (4 near-miss, 1 wrong-place). The pin was right and the label wasn't.
+`LABEL_OVERRIDES` (`worker/run.ts`) relabels that feature to "Washington,
+District of Columbia, United States". This is display only: coordinates, region
+and placement are unchanged. Projected, if those rows had been judged on the
+corrected label: up to 5 more correct of c29ce-90's judgeable rows. That's a
+projection, not a measurement, so `PUBLISHED_ACCURACY` is not changed.
+
 ### Rejected Alternatives
 
 - **Rule S (specificity-first)** — the original spec. Killed by its own

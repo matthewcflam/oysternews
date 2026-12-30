@@ -92,6 +92,32 @@ describe("toPlaced", () => {
     expect(placed?.sourceCountry).toBe("GB");
   });
 
+  it("relabels GDELT's Washington DC feature without moving it", () => {
+    const dc = location({
+      type: 3,
+      name: "Washington, Washington, United States",
+      countryCode: "US",
+      adm1Code: "USDC",
+      lat: 38.8951,
+      lon: -77.0364,
+      featureId: "531871",
+    });
+    const placed = toPlaced(article(), { kind: "PIN", location: dc }, data);
+    expect(placed).toMatchObject({
+      placeName: "Washington, District of Columbia, United States",
+      lat: 38.8951,
+      lon: -77.0364,
+      adm1: "USDC",
+    });
+  });
+
+  it("keeps GDELT's name for any other feature", () => {
+    const seattle = location({ name: "Seattle, Washington, United States", featureId: "1512650" });
+    expect(toPlaced(article(), { kind: "PIN", location: seattle }, data)?.placeName).toBe(
+      "Seattle, Washington, United States"
+    );
+  });
+
   it("keeps the article's own date, not the run's", () => {
     expect(
       toPlaced(article({ date: "20260810000000" }), { kind: "PIN", location: location() }, data)
