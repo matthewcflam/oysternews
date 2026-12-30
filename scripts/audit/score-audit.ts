@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { agreement, fisherExact, mcnemarExact, wilson } from "../../src/lib/audit-score.ts";
 import type { PlacementTrace } from "../../worker/place.ts";
-import { drawFingerprint, fingerprintOf } from "./judge-draw-id.ts";
+import { drawFingerprint, duplicateHeadlines, fingerprintOf } from "./judge-draw-id.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_SAMPLE = path.join(
@@ -199,6 +199,16 @@ async function main(): Promise<void> {
   if (unknown) console.log(`\n  WARN  ${unknown} verdicts had no matching sample record`);
 
   if (args.includes("--paired")) {
+    // McNemar assumes independent pairs; a syndicated story under two URLs is one pair, not two.
+    // --allow-duplicates only re-scores round 1 (j9yl0t-761adb-200), which predates the dedupe.
+    const dupes = duplicateHeadlines(rows.filter((r) => r.record.variant === "current").map((r) => r.record));
+    if (dupes.length && !args.includes("--allow-duplicates")) {
+      throw new Error(
+        `${dupes.length} headlines appear in more than one pair (e.g. "${dupes[0]}"); ` +
+          "the McNemar p would be invalid. Re-draw with distinct headlines."
+      );
+    }
+    if (dupes.length) console.log(`\n  WARN  ${dupes.length} duplicated headlines: p is not valid`);
     pairedReport(rows);
     return;
   }

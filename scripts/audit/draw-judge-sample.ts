@@ -7,10 +7,11 @@ import { fileURLToPath } from "node:url";
 import type { Article } from "../../src/lib/types.ts";
 import { fetchBundle, newestStamp, shiftStamp } from "../../worker/fetch.ts";
 import { filterArticles } from "../../worker/filter.ts";
+import { normalizeTitle } from "../../worker/group.ts";
 import { parseBundle } from "../../worker/parse.ts";
 import { explainPlacement, type PlacementTrace } from "../../worker/place.ts";
 import { loadRefData } from "../../worker/refdata.ts";
-import { drawFingerprint } from "./judge-draw-id.ts";
+import { distinctHeadlines, drawFingerprint } from "./judge-draw-id.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const AUDIT_DIR = path.join(REPO_ROOT, "docs", "research", "placement-audit");
@@ -61,22 +62,25 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Every URL that has appeared in any previous draw, so this one is disjoint. */
-async function alreadyDrawn(): Promise<Set<string>> {
+/** Every URL and headline that has appeared in any previous draw, so this one is disjoint. */
+async function alreadyDrawn(): Promise<{ urls: Set<string>; titles: Set<string> }> {
   const seen = new Set<string>();
+  const titles = new Set<string>();
   for (const file of await readdir(AUDIT_DIR)) {
     if (!file.startsWith("audit_") || !file.endsWith(".jsonl")) continue;
     const body = await readFile(path.join(AUDIT_DIR, file), "utf8");
     for (const line of body.split(/\r?\n/)) {
       if (!line.trim()) continue;
       try {
-        const url = JSON.parse(line).url;
+        const { url, title } = JSON.parse(line);
         if (url) seen.add(url);
+        if (title) titles.add(normalizeTitle(title));
       } catch {}
     }
   }
-  return seen;
+  return { urls: seen, titles };
 }
+
 
 function claimFor(kind: string, placedAt: string): string {
   return kind === "CONTAINER" ? `Somewhere in ${placedAt}` : placedAt;
@@ -273,7 +277,8 @@ async function main(): Promise<void> {
   const seed = flag("seed", Date.now() % 2 ** 31);
 
   const data = await loadRefData();
-  const excluded = await alreadyDrawn();
+  const prior = await alreadyDrawn();
+  const excluded = prior.urls;
 
   let stamp = await newestStamp();
   const articles: Article[] = [];
@@ -306,7 +311,7 @@ async function main(): Promise<void> {
 
   if (args.includes("--stratum")) {
     if (args[args.indexOf("--stratum") + 1] !== "rival") throw new Error("--stratum takes: rival");
-    await drawRival(population, { seed, bundles, excluded: excluded.size });
+    await drawRival(population, { seed, bundles, excluded: excluded.size, priorTitles: prior.titles });
     return;
   }
 
@@ -363,12 +368,12 @@ function shuffle<T>(items: T[], rand: () => number): T[] {
 // would. The judge sees neither the arm nor the pairing (DESIGN.md#placement).
 async function drawRival(
   population: SampleRecord[],
-  meta: { seed: number; bundles: number; excluded: number }
+  meta: { seed: number; bundles: number; excluded: number; priorTitles: Set<string> }
 ): Promise<void> {
   const rand = mulberry32(meta.seed);
   shuffle(population, rand);
 
-  const pins = population.filter((r) => r.kind === "PIN");
+  const pins = distinctHeadlines(population, meta.priorTitles).filter((r) => r.kind === "PIN");
   const unrepairable = pins.filter((r) => r.trace.suspect && !r.trace.suspect.repaired);
   const pick = (shape: "rival-country" | "rival-adm1") =>
     pins
