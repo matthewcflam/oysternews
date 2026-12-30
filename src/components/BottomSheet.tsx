@@ -135,6 +135,18 @@ export default function BottomSheet({ openKey, label, onClose, children }: Props
 
   const toggle = () => setSnap(snap === "peek" ? "half" : "peek");
 
+  // Keyboard and screen-reader focus can land on a row below the screen edge, which no tap can
+  // reach. Open to full, where the body scrolls, and bring the row into view there.
+  const onFocus = (event: React.FocusEvent) => {
+    const sheet = sheetRef.current;
+    const target = event.target as HTMLElement;
+    if (!sheet || snap === "full" || !target.closest(".sheet__body")) return;
+    const bottom = (sheet.offsetParent as HTMLElement | null)?.getBoundingClientRect().bottom;
+    if (target.getBoundingClientRect().bottom <= (bottom ?? window.innerHeight)) return;
+    setSnap("full");
+    requestAnimationFrame(() => target.scrollIntoView({ block: "nearest" }));
+  };
+
   return (
     <section
       ref={sheetRef}
@@ -145,6 +157,7 @@ export default function BottomSheet({ openKey, label, onClose, children }: Props
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onFocus={onFocus}
     >
       <button
         type="button"

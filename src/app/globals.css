@@ -32,8 +32,12 @@ main {
   height: 100vh;
   /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without dvh */
   height: 100dvh;
-  /* Clip: the collapsed panel and its tab stick out of the viewport and would add a scrollbar. */
+  /* Clip: the collapsed panel and its tab stick out of the viewport and would add a scrollbar.
+     `clip`, not just `hidden`: a hidden box still scrolls programmatically, so focusing a row in
+     the part of the mobile sheet below the screen scrolled the whole map up, stuck. */
   overflow: hidden;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: hidden is the fallback for browsers without clip */
+  overflow: clip;
 }
 
 /* Scoped to main: maplibre-gl.css loads after this file, so a bare .map loses `position` */
