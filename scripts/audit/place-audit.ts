@@ -40,6 +40,16 @@ const SHAPES: { name: string; note: string; test: (t: PlacementTrace) => boolean
         (t.countryRatio !== null && t.countryRatio >= 2.4)),
   },
   {
+    name: "rival-country",
+    note: "pinned city's country never named; another country is — GDELT homonym suspect",
+    test: (t) => t.suspect?.shape === "rival-country",
+  },
+  {
+    name: "rival-adm1",
+    note: "pinned city's state named <=1x; a rival state outweighs the city — homonym suspect",
+    test: (t) => t.suspect?.shape === "rival-adm1",
+  },
+  {
     name: "runaway-country",
     note: "country cleared 3x by a wide margin — check for source-country bias",
     test: (t) => t.reason === "country-dominates" && (t.countryRatio ?? 0) >= 6,
@@ -114,6 +124,13 @@ async function main(): Promise<void> {
               : "") +
             (trace.countryRatio !== null ? `, country ${trace.countryRatio.toFixed(1)}x city` : "")
         );
+        if (trace.suspect) {
+          const { rival, ownSupport, repaired } = trace.suspect;
+          console.log(
+            `    rival ${rival.code} x${rival.support}, own x${ownSupport}  =>  ` +
+              (repaired ? `${repaired.kind} ${repaired.location?.name}` : "no repair")
+          );
+        }
       }
     }
   }
