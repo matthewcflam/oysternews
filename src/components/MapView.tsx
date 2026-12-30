@@ -111,10 +111,6 @@ const sheetHalf = (map: MapLibreMap) => map.getContainer().clientHeight * 0.5;
 // Gap kept between a selected pin and the top edge of the half-open sheet.
 const PIN_CLEARANCE = 56;
 
-// The desktop panel's right edge: .panel's left inset (--panel-inset) plus its width in
-// globals.css. A constant, not a measurement: the panel is still mounting when a fit runs.
-const PANEL_EDGE = 15 + 324;
-
 const HEADLINES_STORAGE_KEY = "oyster.headlines";
 const LABELS_STORAGE_KEY = "oyster.labels";
 
@@ -360,8 +356,7 @@ export default function MapView() {
         [maxLng, maxLat],
       ],
       {
-        // A selection opens the sheet at half on mobile, covering the bottom of the map, and
-        // the panel on desktop, covering the left of it.
+        // On mobile a selection opens the sheet at half, covering the bottom of the map.
         padding: mobileRef.current
           ? {
               top: FIT_PADDING,
@@ -369,12 +364,7 @@ export default function MapView() {
               left: FIT_PADDING,
               bottom: sheetHalf(map) + PIN_CLEARANCE / 2,
             }
-          : {
-              top: FIT_PADDING,
-              right: FIT_PADDING,
-              left: PANEL_EDGE + PIN_CLEARANCE / 2,
-              bottom: FIT_PADDING,
-            },
+          : FIT_PADDING,
         maxZoom: MAX_FIT_ZOOM,
       }
     );
