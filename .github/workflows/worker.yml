@@ -1,4 +1,5 @@
-# GitHub disables scheduled workflows after 60 days of repository inactivity; any commit resets it.
+# GitHub disables scheduled workflows after 60 days of repository inactivity. The first step
+# re-enables this workflow through the API on every run, which resets that clock.
 # Pinned to PDT (9:20am/pm, an hour earlier under PST). :20 dodges the on-the-hour queue and half-written bundles.
 name: worker
 
@@ -19,6 +20,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write
 
 # Which version CI pins, not the floor: the 2.52.0 minimum is enforced in scripts/run-tippecanoe.sh.
 env:
@@ -30,6 +32,13 @@ jobs:
     timeout-minutes: 20
 
     steps:
+      # First, so a run that fails later still keeps the schedule alive. Without it the
+      # schedule silently died on 2026-11-29, 60 days after the last push.
+      - name: Keep the schedule alive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/worker.yml/enable"
+
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
