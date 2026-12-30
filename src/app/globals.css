@@ -449,14 +449,23 @@ main .bubbles {
   background: rgba(255, 255, 255, 0.5);
 }
 
-@media (max-width: 520px) {
-  .panel {
-    --panel-inset: 12px;
-    top: 96px;
-    /* The tab's 21px of visible width sits outside the panel, inside the 12px gutter. */
-    right: calc(12px + 21px);
-    width: auto;
-    max-height: calc(100% - 200px);
+/* Matches MOBILE_QUERY in lib/use-media-query.ts. Below it the floating panels are replaced by
+   the bottom sheet (MapView doesn't render them), so there are no .panel overrides here. */
+@media (max-width: 640px) {
+  main {
+    /* Read by BottomSheet and MapView too; the one place the peek height is set. */
+    --sheet-peek: 132px;
+  }
+
+  /* Bottom map chrome rides above the peek. MapView measures the zoom group, so the globe and
+     the corner panel follow. Attribution must stay visible. */
+  main .maplibregl-ctrl-bottom-right,
+  main .maplibregl-ctrl-bottom-left {
+    bottom: var(--sheet-peek);
+  }
+
+  .notice {
+    bottom: calc(var(--sheet-peek) + 12px);
   }
 
   .search {
@@ -952,6 +961,195 @@ main.about {
   border-radius: 0 6px 6px 0;
   background: rgba(124, 192, 255, 0.05);
   font-size: 14px;
+}
+
+/* Mobile bottom sheet. Full height minus a strip for the search bar, translated down so only
+   the snap's height shows. No filter or will-change: that pair is the suspected cause of the
+   old mobile panel never painting on iOS Safari. */
+.sheet {
+  --sheet-visible: var(--sheet-peek);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - 68px);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 20px 20px 0 0;
+  background: var(--panel-veil);
+  color: #ffffff;
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.35);
+  transform: translateY(calc(100% - var(--sheet-visible)));
+  transition: transform 280ms cubic-bezier(0.2, 0, 0, 1);
+  /* Below full the whole sheet is a drag surface; at full the body scrolls instead. */
+  touch-action: none;
+}
+
+/* Half the viewport, not half the sheet: the sheet is 68px shorter than main. Percentages in
+   translate resolve against the sheet's own height. BottomSheet's snapHeights must agree. */
+.sheet[data-snap="half"] {
+  --sheet-visible: calc((100% + 68px) / 2);
+}
+
+.sheet[data-snap="full"] {
+  --sheet-visible: 100%;
+}
+
+.sheet[data-dragging="true"] {
+  transition: none;
+}
+
+.sheet__grab {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 10px 0 8px;
+  border: 0;
+  background: none;
+  cursor: grab;
+}
+
+.sheet__grab:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -4px;
+  border-radius: 20px 20px 0 0;
+}
+
+.sheet__handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.sheet__close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.sheet__close:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* min-height: 0 or the flex item won't shrink and never scrolls. */
+.sheet__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  /* Set here too: the body is its own scroll container, so the sheet's value doesn't reach it. */
+  touch-action: none;
+}
+
+.sheet[data-snap="full"] .sheet__body {
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.sheet__story {
+  padding: 0 18px 24px;
+  letter-spacing: -0.02em;
+}
+
+/* Clear of the close button. */
+.sheet__story .panel__byline,
+.sheet__title {
+  padding-right: 40px;
+}
+
+.sheet__story .panel__byline {
+  padding-top: 0;
+}
+
+.sheet__title {
+  margin-top: 2px;
+}
+
+.sheet__image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-top: 18px;
+  border-radius: 14px;
+  object-fit: cover;
+  filter: saturate(0.85);
+}
+
+.sheet__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sheet__ident {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet__random-title {
+  margin: 2px 0 0;
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.sheet__random-btn {
+  flex: none;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.sheet__random-btn:disabled {
+  opacity: 0.45;
+}
+
+.sheet__random-note {
+  margin-top: 18px;
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  line-height: 1.45;
+}
+
+/* Region content in the sheet: the grab strip already gives the head its top space, and the
+   list grows with the sheet instead of the desktop panel's fixed height. */
+.sheet .panel__head {
+  padding: 0 58px 0 18px;
+}
+
+.sheet .panel__region {
+  font-size: 24px;
+}
+
+/* The body is the only scroller in the sheet; a nested scroller would steal drags at half. */
+.sheet .panel__list {
+  flex: none;
+  overflow: visible;
+  margin-top: 16px;
 }
 
 @media (prefers-reduced-motion: reduce) {

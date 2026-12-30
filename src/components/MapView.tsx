@@ -77,9 +77,13 @@ import {
 import { type PanelStory, panelStory } from "@/lib/story";
 import { sameKeys, topKeys } from "@/lib/top";
 import type { CityShard, RegionIndex } from "@/lib/types";
+import { MOBILE_QUERY, useMediaQuery } from "@/lib/use-media-query";
+import BottomSheet from "./BottomSheet";
 import CornerPanel, { ICON_SIZE, type PanelPos } from "./CornerPanel";
-import RegionPanel from "./RegionPanel";
+import RandomStoryPlaceholder from "./RandomStoryPlaceholder";
+import RegionPanel, { RegionContent } from "./RegionPanel";
 import SearchBar from "./SearchBar";
+import SheetStory from "./SheetStory";
 import StoryBubbles, { type TopStory } from "./StoryBubbles";
 import StoryPanel from "./StoryPanel";
 
@@ -100,6 +104,12 @@ const CORNER_CTRL_GAP = 6;
 // earth.png has a 7px transparent border (of 128), so the gap is measured from the ink.
 const GLOBE_ICON_SIZE = 28;
 const GLOBE_INK_INSET = (7 / 128) * GLOBE_ICON_SIZE;
+
+// Where the mobile sheet's top edge sits at half (the .sheet[data-snap="half"] rule).
+const sheetHalf = (map: MapLibreMap) => map.getContainer().clientHeight * 0.5;
+
+// Gap kept between a selected pin and the top edge of the half-open sheet.
+const PIN_CLEARANCE = 56;
 
 const HEADLINES_STORAGE_KEY = "oyster.headlines";
 const LABELS_STORAGE_KEY = "oyster.labels";
@@ -135,6 +145,11 @@ export default function MapView() {
   const [ready, setReady] = useState<MapLibreMap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const provider = basemap().provider;
+
+  // A ref too: the map's click handler is bound once at mount and would read a stale value.
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const mobileRef = useRef(mobile);
+  mobileRef.current = mobile;
 
   // Measured, not a fixed offset: attribution can wrap and push the zoom control up. Observe
   // the whole corner, since attribution moves the group without resizing it.
@@ -330,7 +345,18 @@ export default function MapView() {
         [minLng, minLat],
         [maxLng, maxLat],
       ],
-      { padding: FIT_PADDING, maxZoom: MAX_FIT_ZOOM }
+      {
+        // On mobile a selection opens the sheet at half, covering the bottom of the map.
+        padding: mobileRef.current
+          ? {
+              top: FIT_PADDING,
+              right: FIT_PADDING,
+              left: FIT_PADDING,
+              bottom: sheetHalf(map) + PIN_CLEARANCE / 2,
+            }
+          : FIT_PADDING,
+        maxZoom: MAX_FIT_ZOOM,
+      }
     );
   };
 
@@ -350,6 +376,14 @@ export default function MapView() {
     markSelected(selected.url);
 
     setStory(selected);
+
+    // The sheet rises to half: if the pin would end up under it, slide the map up so it sits
+    // in the visible half instead.
+    if (mobileRef.current) {
+      const pin = map.project(at);
+      const overlap = pin.y - (sheetHalf(map) - PIN_CLEARANCE);
+      if (overlap > 0) map.panBy([0, overlap]);
+    }
   };
 
   const selectPlace = async (place: PlaceEntry) => {
@@ -896,9 +930,35 @@ export default function MapView() {
         onSelect={(selected, at) => selectStory(selected, at)}
       />
 
-      {story && <StoryPanel story={story} collapsed={collapsed} onToggle={togglePanel} />}
+      {mobile && (
+        <BottomSheet
+          openKey={panelKey}
+          label={story ? "Story" : panel ? `Top stories in ${panel.name}` : "Random story"}
+          onClose={story ? clearStory : panel ? clearRegion : undefined}
+        >
+          {story ? (
+            <SheetStory story={story} />
+          ) : panel ? (
+            <RegionContent
+              name={panel.name}
+              regionId={panel.regionId}
+              entry={panel.entry}
+              status={panel.status}
+              flagCode={panel.flagCode}
+              trail={panel.trail}
+              onZoom={panel.onZoom}
+            />
+          ) : (
+            <RandomStoryPlaceholder />
+          )}
+        </BottomSheet>
+      )}
 
-      {!story && panel && (
+      {!mobile && story && (
+        <StoryPanel story={story} collapsed={collapsed} onToggle={togglePanel} />
+      )}
+
+      {!mobile && !story && panel && (
         <RegionPanel
           name={panel.name}
           regionId={panel.regionId}
