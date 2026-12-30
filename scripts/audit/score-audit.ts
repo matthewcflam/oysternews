@@ -89,13 +89,22 @@ async function agreeReport(args: string[]): Promise<void> {
   );
 }
 
-function pairedReport(rows: (Judgement & { record: SampleRecord })[]): void {
+// Round 1 gates each shape; round 2 (--pooled, the headline-gated repair) gates both shapes
+// pooled and only reports each shape (DESIGN.md#placement).
+function pairedReport(rows: (Judgement & { record: SampleRecord })[], pooled = false): void {
   console.log("\n  rival-container repair, paired (DESIGN.md#placement pre-registration)\n");
   const correctOf = (set: typeof rows) => set.filter((r) => r.verdict === "CORRECT").length;
 
-  for (const stratum of ["rival-country", "rival-adm1"] as const) {
+  const groups: { label: string; strata: string[]; gates: boolean }[] = [
+    { label: "rival-country", strata: ["rival-country"], gates: !pooled },
+    { label: "rival-adm1", strata: ["rival-adm1"], gates: !pooled },
+  ];
+  if (pooled)
+    groups.push({ label: "pooled", strata: ["rival-country", "rival-adm1"], gates: true });
+
+  for (const { label: stratum, strata, gates } of groups) {
     const byPair = new Map<string, { current?: string; repaired?: string }>();
-    for (const r of rows.filter((x) => x.record.stratum === stratum)) {
+    for (const r of rows.filter((x) => strata.includes(x.record.stratum ?? ""))) {
       const key = r.record.pair ?? r.record.url;
       const entry = byPair.get(key) ?? {};
       if (r.record.variant) entry[r.record.variant] = r.verdict;
@@ -130,7 +139,9 @@ function pairedReport(rows: (Judgement & { record: SampleRecord })[]): void {
       `    discordant: repair-only right ${onlyRepaired}, current-only right ${onlyCurrent}, McNemar p=${p.toFixed(4)}`
     );
     console.log(
-      `    => ${ship ? "SHIP the repair for this shape" : "DO NOT SHIP — the gate did not clear"}\n`
+      gates
+        ? `    => ${ship ? "SHIP the repair" : "DO NOT SHIP — the gate did not clear"}\n`
+        : "    (reported, not gating)\n"
     );
   }
 
@@ -211,7 +222,7 @@ async function main(): Promise<void> {
       );
     }
     if (dupes.length) console.log(`\n  WARN  ${dupes.length} duplicated headlines: p is not valid`);
-    pairedReport(rows);
+    pairedReport(rows, args.includes("--pooled"));
     return;
   }
 

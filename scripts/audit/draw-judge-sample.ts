@@ -17,13 +17,26 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const AUDIT_DIR = path.join(REPO_ROOT, "docs", "research", "placement-audit");
 const SAMPLE_OUT = path.join(AUDIT_DIR, "audit_sample_judge.jsonl");
 const SHEET_OUT = path.join(REPO_ROOT, "build", "judge.html");
-const RIVAL_SAMPLE_OUT = path.join(AUDIT_DIR, "audit_sample_rival.jsonl");
-const RIVAL_SHEET_OUT = path.join(REPO_ROOT, "build", "judge-rival.html");
-const RIVAL_ROWS_OUT = path.join(REPO_ROOT, "build", "judge-rival-rows.json");
+const RIVAL_OUT = {
+  rival: {
+    sample: path.join(AUDIT_DIR, "audit_sample_rival.jsonl"),
+    sheet: path.join(REPO_ROOT, "build", "judge-rival.html"),
+    rows: path.join(REPO_ROOT, "build", "judge-rival-rows.json"),
+  },
+  "rival-headline": {
+    sample: path.join(AUDIT_DIR, "audit_sample_rival_headline.jsonl"),
+    sheet: path.join(REPO_ROOT, "build", "judge-rival-headline.html"),
+    rows: path.join(REPO_ROOT, "build", "judge-rival-headline-rows.json"),
+  },
+} as const;
+type RivalMode = keyof typeof RIVAL_OUT;
 
 // Pre-registered in DESIGN.md#placement (rival-container repair). Do not edit to fit a result.
 const RIVAL_PER_SHAPE = 40;
 const RIVAL_CONTROLS = 40;
+// Round 2, the headline-gated repair: both shapes pooled (DESIGN.md#placement).
+const HEADLINE_SUSPECTS = 60;
+const HEADLINE_CONTROLS = 20;
 
 const DEFAULT_N = 90;
 const DEFAULT_BUNDLES = 8;
@@ -309,8 +322,10 @@ async function main(): Promise<void> {
   }
 
   if (args.includes("--stratum")) {
-    if (args[args.indexOf("--stratum") + 1] !== "rival") throw new Error("--stratum takes: rival");
-    await drawRival(population, {
+    const mode = args[args.indexOf("--stratum") + 1];
+    if (mode !== "rival" && mode !== "rival-headline")
+      throw new Error("--stratum takes: rival | rival-headline");
+    await drawRival(population, mode, {
       seed,
       bundles,
       excluded: excluded.size,
@@ -372,6 +387,7 @@ function shuffle<T>(items: T[], rand: () => number): T[] {
 // would. The judge sees neither the arm nor the pairing (DESIGN.md#placement).
 async function drawRival(
   population: SampleRecord[],
+  mode: RivalMode,
   meta: { seed: number; bundles: number; excluded: number; priorTitles: Set<string> }
 ): Promise<void> {
   const rand = mulberry32(meta.seed);
@@ -379,13 +395,22 @@ async function drawRival(
 
   const pins = distinctHeadlines(population, meta.priorTitles).filter((r) => r.kind === "PIN");
   const unrepairable = pins.filter((r) => r.trace.suspect && !r.trace.suspect.repaired);
+  const headlineOnly = mode === "rival-headline";
+  const gated = pins.filter(
+    (r) => r.trace.suspect?.repaired && r.trace.suspect.headline === "rival"
+  );
+  const chosen = headlineOnly ? new Set(gated.slice(0, HEADLINE_SUSPECTS)) : null;
   const pick = (shape: "rival-country" | "rival-adm1") =>
     pins
       .filter((r) => r.trace.suspect?.shape === shape && r.trace.suspect.repaired)
-      .slice(0, RIVAL_PER_SHAPE);
+      .filter((r) => !chosen || chosen.has(r))
+      .slice(0, headlineOnly ? HEADLINE_SUSPECTS : RIVAL_PER_SHAPE);
   const country = pick("rival-country");
   const adm1 = pick("rival-adm1");
-  const controls = pins.filter((r) => !r.trace.suspect).slice(0, RIVAL_CONTROLS);
+  const controls = pins
+    .filter((r) => !r.trace.suspect)
+    .slice(0, headlineOnly ? HEADLINE_CONTROLS : RIVAL_CONTROLS);
+  const out = RIVAL_OUT[mode];
 
   const rows: SampleRecord[] = [];
   for (const [stratum, records] of [
@@ -419,34 +444,35 @@ async function drawRival(
     seed: meta.seed,
     fingerprint,
     bundles: meta.bundles,
-    stratum: "rival",
+    stratum: mode,
     drawnAt: new Date().toISOString(),
     populationSize: population.length,
     excludedFromPriorDraws: meta.excluded,
   };
 
-  await mkdir(path.dirname(RIVAL_SHEET_OUT), { recursive: true });
-  await writeFile(RIVAL_SAMPLE_OUT, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  await writeFile(RIVAL_SHEET_OUT, sheetHtml(rows, sheetMeta));
+  await mkdir(path.dirname(out.sheet), { recursive: true });
+  await writeFile(out.sample, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  await writeFile(out.sheet, sheetHtml(rows, sheetMeta));
   const blind = rows.map((r) => ({
     id: r.id,
     title: r.title,
     domain: r.domain,
     claim: claimFor(r.kind, r.placedAt),
   }));
-  await writeFile(RIVAL_ROWS_OUT, JSON.stringify({ meta: sheetMeta, records: blind }, null, 1));
+  await writeFile(out.rows, JSON.stringify({ meta: sheetMeta, records: blind }, null, 1));
 
   console.log(`
   rival draw ${drawId}: ${rows.length} rows from ${pins.length} pins, seed ${meta.seed}
        rival-country ${country.length} pairs, rival-adm1 ${adm1.length} pairs, ${controls.length} controls
+       ${gated.length} distinct suspects had headline === "rival" and a repair
        ${unrepairable.length} suspects had no repair and were left out (counted, per the pre-registration)
 
-  sample  ${path.relative(REPO_ROOT, RIVAL_SAMPLE_OUT)}   (arms and traces — do NOT send this)
-  sheet   ${path.relative(REPO_ROOT, RIVAL_SHEET_OUT)}
-  rows    ${path.relative(REPO_ROOT, RIVAL_ROWS_OUT)}   (blind rows for the Claude judge)
+  sample  ${path.relative(REPO_ROOT, out.sample)}   (arms and traces — do NOT send this)
+  sheet   ${path.relative(REPO_ROOT, out.sheet)}
+  rows    ${path.relative(REPO_ROOT, out.rows)}   (blind rows for the Claude judge)
 
   Score with:
-    node scripts/audit/score-audit.ts <judged>.jsonl --sample ${path.relative(REPO_ROOT, RIVAL_SAMPLE_OUT)} --paired
+    node scripts/audit/score-audit.ts <judged>.jsonl --sample ${path.relative(REPO_ROOT, out.sample)} --paired${headlineOnly ? " --pooled" : ""}
 `);
 }
 

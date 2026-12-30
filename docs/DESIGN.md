@@ -451,6 +451,50 @@ them reliably. Controls 54.3% [38.2, 69.5] (Claude-judged; `PUBLISHED_ACCURACY`
 unchanged). The draw tool should dedupe by normalised headline before any
 further paired draw.
 
+### Headline-gated repair: pre-registration (2026-12-30)
+
+**Written and committed before the round-2 draw.** The numbers below do not move
+after the result is known.
+
+Round 1's judged pairs, one per distinct headline, split by what the headline
+itself names (`headlineNames`, `worker/place.ts`: any comma segment of the pin's
+or the repair's GDELT name, word-start match):
+
+| Headline names… | Repair better | Repair worse | Same |
+|---|---|---|---|
+| the rival, not the pin | 7 | 0 | 0 |
+| the pin, not the rival | 0 | 5 | 0 |
+| both | 2 | 1 | 2 |
+| neither | 5 | 6 | 18 |
+
+That split was found after looking, so it's a hypothesis, not a result. On a
+12-bundle live window the gate fires on 27 pins, 1.3% of pins, before
+removing duplicate headlines.
+
+**Hypothesis.** For a rival-container suspect with a repair, where
+`headline === "rival"`, the repaired placement is judged correct more often
+than the current pin. Both shapes are pooled: it's the same mechanism, and
+neither shape alone has the volume.
+
+**Draw** (`draw-judge-sample.ts --stratum rival-headline`):
+- 96 bundles (24 h). If fewer than 20 eligible suspects remain after dedupe,
+  re-draw once at 192 bundles. No other widening.
+- One record per normalised headline. No URL or headline from any earlier draw.
+- Up to 60 eligible suspects, each as two blind rows (current, repaired), plus
+  20 unflagged pins as filler. The sample file is committed before judging.
+
+**Judge.** Claude, four blind subagents, with the two rows of a story always in
+different batches, using the sheet's instructions verbatim. This is the owner's
+decision, made knowing Claude failed the round-1 calibration (79.7% < 80%,
+stricter on region-level claims). No spot-check.
+
+**Gate.** Count the pairs where both rows are judgeable. b = repaired CORRECT and
+current WRONG; c = the reverse. The repair ships only if **b > c and the exact
+two-sided McNemar p < 0.05** (`score-audit --paired --pooled`). With c = 0 that
+needs b ≥ 6. If it ships, `explainPlacement` returns the repair only when
+`headline === "rival"`; every other suspect stays as it is. Reported, not
+gating: each shape on its own.
+
 ### Washington DC label (2026-12-30)
 
 GDELT names its Washington DC feature (531871, at 38.895, -77.036, adm1
