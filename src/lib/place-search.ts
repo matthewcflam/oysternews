@@ -42,18 +42,36 @@ export function resetPlaceIndexCache(): void {
   pending = null;
 }
 
+// The boundary data spells these with periods ("U.S.A.") or not at all; what people type is
+// "US", "UK", "Britain". Merged by id so a rebuilt index keeps them.
+const EXTRA_ALT: Record<string, string[]> = {
+  US: ["U.S."],
+  UK: ["Britain", "Great Britain"],
+};
+
 export function searchablePlaces(index: IndexEntry[]): PlaceEntry[] {
+  const indexed = index.map((entry) => {
+    const extra = EXTRA_ALT[entry.id];
+    return extra ? { ...entry, alt: [...(entry.alt ?? []), ...extra] } : entry;
+  });
   const continents: PlaceEntry[] = (Object.keys(CONTINENT_BBOX) as ContinentId[]).map((id) => ({
     id,
     name: CONTINENT_NAME[id],
     kind: "continent",
   }));
-  return [...continents, ...index];
+  return [...continents, ...indexed];
 }
 
 // Load-bearing: people type "Cote d'Ivoire" and the index carries the accented spelling.
+// Periods go too: the index's aliases are "U.S.A." and "U.K.", and nobody types the dots.
 export function normalize(text: string): string {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+  return text
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\./g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
 const KIND_RANK: Record<PlaceKind, number> = { continent: 0, country: 1, state: 2 };
