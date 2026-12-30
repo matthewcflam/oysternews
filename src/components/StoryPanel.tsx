@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import { type PanelStory, placeLine, publishedAt } from "@/lib/story";
 import PanelTab from "./PanelTab";
+import StoryImage, { useStoryImage } from "./StoryImage";
 
 export type StoryPanelProps = {
   story: PanelStory;
@@ -13,14 +13,7 @@ export type StoryPanelProps = {
 const SCROLL_ID = "story-panel-content";
 
 export default function StoryPanel({ story, collapsed, onToggle }: StoryPanelProps) {
-  // Stores the rejected url, not a boolean: a boolean needs an effect to clear, which flashes
-  // the flat header for a frame.
-  const [rejectedUrl, setRejectedUrl] = useState("");
-  const image = rejectedUrl === story.url ? "" : story.image;
-
-  // Under 200 natural pixels is a tracking beacon or a favicon. Beacons load fine, so onError
-  // never fires.
-  const MIN_IMAGE_WIDTH = 200;
+  const { src: image, reject } = useStoryImage(story);
 
   // One clock reading for the whole panel, so rows never disagree across a minute boundary.
   const now = Date.now();
@@ -39,21 +32,7 @@ export default function StoryPanel({ story, collapsed, onToggle }: StoryPanelPro
       {/* `.panel` carries the shadow; this element clips. One element cannot both overflow and clip. */}
       <div className="panel__scroll" id={SCROLL_ID} inert={collapsed}>
         <header className={`panel__hero${image ? " panel__hero--image" : ""}`}>
-          {image && (
-            // onError falls back to the flat header: a hotlinked image can 403 or vanish.
-            // biome-ignore lint/performance/noImgElement: publisher CDN URL, avoid Vercel proxy
-            <img
-              className="panel__image"
-              src={image}
-              alt=""
-              onError={() => setRejectedUrl(story.url)}
-              onLoad={(event) => {
-                const loaded = event.currentTarget;
-                if (loaded.naturalWidth < MIN_IMAGE_WIDTH) setRejectedUrl(story.url);
-              }}
-              referrerPolicy="no-referrer"
-            />
-          )}
+          <StoryImage className="panel__image" src={image} onReject={reject} />
         </header>
 
         <div className="panel__body">
