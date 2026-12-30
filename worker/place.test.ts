@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Article, GdeltLocation } from "../src/lib/types.ts";
-import { explainPlacement, isDemonym, placeStory, regionIdFor } from "./place.ts";
+import { explainPlacement, headlineNames, isDemonym, placeStory, regionIdFor } from "./place.ts";
 import type { RefData } from "./refdata.ts";
 
 const refdata = {
@@ -430,5 +430,83 @@ describe("rival-container suspects (audit-only)", () => {
     expect(
       explainPlacement(article([loc(4, "Vatva"), loc(4, "Rajkot")]), refdata).suspect
     ).toBeNull();
+  });
+});
+
+describe("headlineNames", () => {
+  const at = (name: string): GdeltLocation => loc(4, name);
+  const pin = (name: string) => ({ kind: "PIN" as const, location: at(name) });
+
+  it("finds the rival when only it is named (Havana, not Casablanca)", () => {
+    expect(
+      headlineNames(
+        "Life goes on in Havana the day after",
+        at("Casablanca, Grand Casablanca, Morocco"),
+        pin("Havana, Ciudad De La Habana, Cuba")
+      )
+    ).toBe("rival");
+  });
+
+  it("finds the pin when the headline names it (the Chicago plane fire)", () => {
+    expect(
+      headlineNames(
+        "Man hospitalized with burns after fire on United plane at Chicago airport",
+        at("Chicago, Illinois, United States"),
+        pin("Toronto, Ontario, Canada")
+      )
+    ).toBe("pin");
+  });
+
+  it("reports both, and neither", () => {
+    expect(
+      headlineNames(
+        "Brush fire on Hawaii's Big Island",
+        at("Big Island, New York, United States"),
+        { kind: "CONTAINER", location: loc(2, "Hawaii, United States"), regionId: "USHI" }
+      )
+    ).toBe("both");
+    expect(
+      headlineNames(
+        "Plato Gold Corp. Confirms Completion of Private Placement",
+        at("Frankfurt, Brandenburg, Germany"),
+        { kind: "CONTAINER", location: loc(1, "Canada"), regionId: "CA" }
+      )
+    ).toBe("neither");
+  });
+
+  it("matches a demonym-shaped word, ignores accents and (General)", () => {
+    expect(
+      headlineNames("Malaysian palm oil rises", at("Dalian, Liaoning, China"), {
+        kind: "CONTAINER",
+        location: loc(1, "Malaysia"),
+        regionId: "MY",
+      })
+    ).toBe("rival");
+    expect(
+      headlineNames(
+        "Fire in São Paulo",
+        at("Red Sea, Djibouti (General), Djibouti"),
+        pin("Sao Paulo, Sao Paulo, Brazil")
+      )
+    ).toBe("rival");
+  });
+
+  it("does not match inside a word, and is neither without a repair", () => {
+    expect(
+      headlineNames("Ottawan fans", at("Rome, Lazio, Italy"), pin("Ottawa, Ontario, Canada"))
+    ).toBe("rival");
+    expect(headlineNames("Toronto stocks", at("Rome, Lazio, Italy"), null)).toBe("neither");
+    expect(
+      headlineNames("Moronto", at("Rome, Lazio, Italy"), pin("Toronto, Ontario, Canada"))
+    ).toBe("neither");
+  });
+
+  it("is carried on the trace from the article's title", () => {
+    const trace = explainPlacement(
+      { ...havanaStory(), title: "Life goes on in Havana the day after" },
+      refdata
+    );
+    expect(trace.suspect?.headline).toBe("rival");
+    expect(trace.placement.location?.name).toBe("Casablanca, Grand Casablanca, Morocco");
   });
 });

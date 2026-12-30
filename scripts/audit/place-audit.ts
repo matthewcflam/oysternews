@@ -50,6 +50,11 @@ const SHAPES: { name: string; note: string; test: (t: PlacementTrace) => boolean
     test: (t) => t.suspect?.shape === "rival-adm1",
   },
   {
+    name: "rival-headline",
+    note: "either rival shape, repairable, and the headline names the rival but not the pin",
+    test: (t) => t.suspect?.headline === "rival" && !!t.suspect.repaired,
+  },
+  {
     name: "runaway-country",
     note: "country cleared 3x by a wide margin — check for source-country bias",
     test: (t) => t.reason === "country-dominates" && (t.countryRatio ?? 0) >= 6,
@@ -125,9 +130,9 @@ async function main(): Promise<void> {
             (trace.countryRatio !== null ? `, country ${trace.countryRatio.toFixed(1)}x city` : "")
         );
         if (trace.suspect) {
-          const { rival, ownSupport, repaired } = trace.suspect;
+          const { rival, ownSupport, repaired, headline } = trace.suspect;
           console.log(
-            `    rival ${rival.code} x${rival.support}, own x${ownSupport}  =>  ` +
+            `    rival ${rival.code} x${rival.support}, own x${ownSupport}, headline ${headline}  =>  ` +
               (repaired ? `${repaired.kind} ${repaired.location?.name}` : "no repair")
           );
         }

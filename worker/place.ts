@@ -67,7 +67,51 @@ export type Suspect = {
   cityMentions: number;
   // Null when the rival has no qualifying city and no container-level mention to place at.
   repaired: Placement | null;
+  // Which of the two placements the headline itself names (headlineNames).
+  headline: HeadlineNames;
 };
+
+export type HeadlineNames = "rival" | "pin" | "both" | "neither";
+
+function plain(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+// Every comma segment of a GDELT name ("Havana, Ciudad De La Habana, Cuba"), 3+ characters.
+function nameKeys(name: string): string[] {
+  return name
+    .replace("(General)", "")
+    .split(",")
+    .map(plain)
+    .filter((key) => key.length > 2);
+}
+
+// Word-start match, with a trailing "s" dropped so "Malaysia" finds "Malaysian".
+function headlineHas(title: string, name: string): boolean {
+  const text = ` ${plain(title)} `;
+  return nameKeys(name).some(
+    (key) => text.includes(` ${key} `) || text.includes(` ${key.replace(/s$/, "")}`)
+  );
+}
+
+// Round 1's judged pairs, one per distinct headline (DESIGN.md#placement): where the headline
+// named the rival and not the pin the repair won 7 of 7; where it named the pin it lost 5 of 5.
+export function headlineNames(
+  title: string,
+  pinned: GdeltLocation,
+  repaired: Placement | null
+): HeadlineNames {
+  const pin = headlineHas(title, pinned.name);
+  const rival = !!repaired?.location && headlineHas(title, repaired.location.name);
+  if (pin && rival) return "both";
+  if (pin) return "pin";
+  return rival ? "rival" : "neither";
+}
 
 export type LevelCandidate = {
   name: string;
@@ -122,7 +166,8 @@ function strongestRival(
 export function suspectContainer(
   locations: GdeltLocation[],
   city: GdeltLocation,
-  mentions: Map<string, number>
+  mentions: Map<string, number>,
+  title = ""
 ): Suspect | null {
   const others = locations.filter((location) => location.name !== city.name);
   const cityMentions = mentions.get(city.name) ?? 0;
@@ -131,17 +176,19 @@ export function suspectContainer(
   const ownCountry = byCountry.get(city.countryCode) ?? 0;
   const rivalCountry = strongestRival(byCountry, city.countryCode);
   if (ownCountry === 0 && rivalCountry && rivalCountry.support >= RIVAL_MIN_MENTIONS) {
+    const repaired = repairInto(
+      others,
+      mentions,
+      (l) => l.countryCode === rivalCountry.code,
+      (l) => l.type === LOCATION_COUNTRY
+    );
     return {
       shape: "rival-country",
       rival: rivalCountry,
       ownSupport: ownCountry,
       cityMentions,
-      repaired: repairInto(
-        others,
-        mentions,
-        (l) => l.countryCode === rivalCountry.code,
-        (l) => l.type === LOCATION_COUNTRY
-      ),
+      repaired,
+      headline: headlineNames(title, city, repaired),
     };
   }
 
@@ -157,17 +204,19 @@ export function suspectContainer(
     rivalAdm1 &&
     rivalAdm1.support >= Math.max(RIVAL_MIN_MENTIONS, cityMentions)
   ) {
+    const repaired = repairInto(
+      others,
+      mentions,
+      (l) => l.adm1Code === rivalAdm1.code,
+      (l) => ADM1.has(l.type)
+    );
     return {
       shape: "rival-adm1",
       rival: rivalAdm1,
       ownSupport: ownAdm1,
       cityMentions,
-      repaired: repairInto(
-        others,
-        mentions,
-        (l) => l.adm1Code === rivalAdm1.code,
-        (l) => ADM1.has(l.type)
-      ),
+      repaired,
+      headline: headlineNames(title, city, repaired),
     };
   }
 
@@ -311,7 +360,7 @@ export function explainPlacement(article: Article, data: RefData): PlacementTrac
       ...won(city),
       placement: { kind: "PIN", location: pinned },
       reason: "city-survives",
-      suspect: suspectContainer(locations, pinned, mentions),
+      suspect: suspectContainer(locations, pinned, mentions, article.title),
     };
   }
 
