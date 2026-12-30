@@ -316,3 +316,119 @@ describe("region ids", () => {
     expect(regionIdFor(loc(5, "Somewhere", { adm1Code: "", countryCode: "AU" }))).toBe("AU");
   });
 });
+
+// Location lists are the real GDELT records, trimmed to the mentions that matter.
+const cuba = { countryCode: "CU", adm1Code: "CU02" };
+const morocco = { countryCode: "MO", adm1Code: "MO45" };
+const hawaii = { countryCode: "US", adm1Code: "USHI" };
+const newYork = { countryCode: "US", adm1Code: "USNY" };
+
+const havanaStory = () =>
+  article([
+    ...repeat(3, 1, "Cuba", { countryCode: "CU", adm1Code: "CU" }),
+    ...repeat(9, 4, "Casablanca, Grand Casablanca, Morocco", morocco),
+    ...repeat(2, 4, "Havana, Ciudad De La Habana, Cuba", cuba),
+  ]);
+
+const bigIslandStory = () =>
+  article([
+    loc(2, "New York, United States", newYork),
+    loc(3, "Kailua, Hawaii, United States", hawaii),
+    loc(3, "Hawaii County, Hawaii, United States", hawaii),
+    ...repeat(4, 2, "Hawaii, United States", hawaii),
+    ...repeat(4, 3, "Big Island, New York, United States", newYork),
+  ]);
+
+describe("rival-container suspects (audit-only)", () => {
+  it("flags Havana's Casablanca, and repairs it to the Havana pin", () => {
+    const trace = explainPlacement(havanaStory(), refdata);
+    expect(trace.reason).toBe("city-survives");
+    expect(trace.placement.location?.name).toBe("Casablanca, Grand Casablanca, Morocco");
+    expect(trace.suspect?.shape).toBe("rival-country");
+    expect(trace.suspect?.rival).toEqual({ code: "CU", support: 5 });
+    expect(trace.suspect?.ownSupport).toBe(0);
+    expect(trace.suspect?.repaired).toMatchObject({
+      kind: "PIN",
+      location: { name: "Havana, Ciudad De La Habana, Cuba" },
+    });
+  });
+
+  it("flags Hawaii's Big Island in New York, and repairs it to the Hawaii container", () => {
+    const trace = explainPlacement(bigIslandStory(), refdata);
+    expect(trace.reason).toBe("city-survives");
+    expect(trace.suspect?.shape).toBe("rival-adm1");
+    expect(trace.suspect?.rival).toEqual({ code: "USHI", support: 6 });
+    expect(trace.suspect?.ownSupport).toBe(1);
+    // Kailua and Hawaii County are mentioned once each: too weak to pin, so the state.
+    expect(trace.suspect?.repaired).toEqual({
+      kind: "CONTAINER",
+      location: expect.objectContaining({ name: "Hawaii, United States" }),
+      regionId: "USHI",
+    });
+  });
+
+  it("does not change what placeStory returns", () => {
+    expect(placeStory(havanaStory(), refdata).location?.name).toBe(
+      "Casablanca, Grand Casablanca, Morocco"
+    );
+    expect(placeStory(bigIslandStory(), refdata).location?.name).toBe(
+      "Big Island, New York, United States"
+    );
+  });
+
+  it("leaves a city whose own country is named alone", () => {
+    const trace = explainPlacement(
+      article([
+        ...repeat(7, 3, "Chicago, Illinois, United States", { adm1Code: "USIL" }),
+        loc(1, "United States"),
+        ...repeat(3, 4, "Toronto, Ontario, Canada", { countryCode: "CA", adm1Code: "CA08" }),
+      ]),
+      refdata
+    );
+    expect(trace.reason).toBe("city-survives");
+    expect(trace.suspect).toBeNull();
+  });
+
+  it("leaves a rival state that is mentioned less than the city", () => {
+    const trace = explainPlacement(
+      article([
+        ...repeat(4, 3, "Phoenix, Arizona, United States", { adm1Code: "USAZ" }),
+        ...repeat(3, 2, "Utah, United States", { adm1Code: "USUT" }),
+      ]),
+      refdata
+    );
+    expect(trace.suspect).toBeNull();
+  });
+
+  it("leaves a city whose own state is named twice", () => {
+    const trace = explainPlacement(
+      article([
+        ...repeat(2, 3, "Big Island, New York, United States", newYork),
+        ...repeat(2, 2, "New York, United States", newYork),
+        ...repeat(4, 2, "Hawaii, United States", hawaii),
+      ]),
+      refdata
+    );
+    expect(trace.suspect).toBeNull();
+  });
+
+  it("flags but cannot repair a rival with no city to pin and no container mention", () => {
+    const trace = explainPlacement(
+      article([
+        ...repeat(3, 4, "Bathurst, Banjul, Gambia", { countryCode: "GA", adm1Code: "GA01" }),
+        loc(4, "Dubbo, New South Wales, Australia", { countryCode: "AS", adm1Code: "AS02" }),
+        loc(4, "Orange, New South Wales, Australia", { countryCode: "AS", adm1Code: "AS02" }),
+      ]),
+      refdata
+    );
+    expect(trace.suspect?.shape).toBe("rival-country");
+    expect(trace.suspect?.repaired).toBeNull();
+  });
+
+  it("is never computed for a container or a drop", () => {
+    expect(explainPlacement(article([loc(1, "Country")]), refdata).suspect).toBeNull();
+    expect(
+      explainPlacement(article([loc(4, "Vatva"), loc(4, "Rajkot")]), refdata).suspect
+    ).toBeNull();
+  });
+});

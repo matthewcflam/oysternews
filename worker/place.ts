@@ -10,6 +10,15 @@ export const COUNTRY_DOMINANCE = 3;
 
 export const MIN_CITY_MENTIONS = 2;
 
+// The rival-container shapes (GDELT homonyms: Havana's "Casablanca" resolved to Morocco,
+// Hawaii's "Big Island" to New York). Measured on 1,313 live pins, 2026-12-30: the rival-country
+// shape fires on 5.6%, the rival-adm1 shape on 7.0%, mixed with real stories. The country shape
+// has no "rival >= city" clause: Casablanca x9 against Cuba's 5 would escape it, and a country
+// never named at all is the signal there. Audit-only until a
+// judged draw clears the pre-registered bar in DESIGN.md#placement; placeStory ignores them.
+export const RIVAL_MIN_MENTIONS = 2;
+export const OWN_ADM1_MAX = 1;
+
 // GDELT writes country demonyms bare ("Americans") but state demonyms with a suffix
 // ("Texans, United States"): match the first comma segment, or every US state is missed.
 export function isDemonym(name: string, data: RefData): boolean {
@@ -47,6 +56,19 @@ export type PlacementReason =
   | "adm1-only"
   | "country-only";
 
+export type SuspectShape = "rival-country" | "rival-adm1";
+
+// Support is every surviving mention inside a container (any level), excluding the pinned city
+// itself: a container named only through other places in it still counts.
+export type Suspect = {
+  shape: SuspectShape;
+  rival: { code: string; support: number };
+  ownSupport: number;
+  cityMentions: number;
+  // Null when the rival has no qualifying city and no container-level mention to place at.
+  repaired: Placement | null;
+};
+
 export type LevelCandidate = {
   name: string;
   type: number;
@@ -68,7 +90,112 @@ export type PlacementTrace = {
   distinctLocations: number;
   totalMentions: number;
   demonymsDropped: number;
+  suspect: Suspect | null;
 };
+
+function supportBy(
+  locations: GdeltLocation[],
+  key: (location: GdeltLocation) => string | null
+): Map<string, number> {
+  const support = new Map<string, number>();
+  for (const location of locations) {
+    const k = key(location);
+    if (k) support.set(k, (support.get(k) ?? 0) + 1);
+  }
+  return support;
+}
+
+function strongestRival(
+  support: Map<string, number>,
+  own: string,
+  eligible: (code: string) => boolean = () => true
+): { code: string; support: number } | null {
+  let best: { code: string; support: number } | null = null;
+  for (const [code, n] of support) {
+    if (code === own || !eligible(code)) continue;
+    if (!best || n > best.support) best = { code, support: n };
+  }
+  return best;
+}
+
+// Only consulted for a city that survived Rule H: dominated and weak cities never pin.
+export function suspectContainer(
+  locations: GdeltLocation[],
+  city: GdeltLocation,
+  mentions: Map<string, number>
+): Suspect | null {
+  const others = locations.filter((location) => location.name !== city.name);
+  const cityMentions = mentions.get(city.name) ?? 0;
+
+  const byCountry = supportBy(others, (l) => l.countryCode || null);
+  const ownCountry = byCountry.get(city.countryCode) ?? 0;
+  const rivalCountry = strongestRival(byCountry, city.countryCode);
+  if (ownCountry === 0 && rivalCountry && rivalCountry.support >= RIVAL_MIN_MENTIONS) {
+    return {
+      shape: "rival-country",
+      rival: rivalCountry,
+      ownSupport: ownCountry,
+      cityMentions,
+      repaired: repairInto(
+        others,
+        mentions,
+        (l) => l.countryCode === rivalCountry.code,
+        (l) => l.type === LOCATION_COUNTRY
+      ),
+    };
+  }
+
+  const byAdm1 = supportBy(others, (l) =>
+    l.type === LOCATION_COUNTRY ? null : l.adm1Code || null
+  );
+  const ownAdm1 = city.adm1Code ? (byAdm1.get(city.adm1Code) ?? 0) : 0;
+  const sameCountry = (code: string) =>
+    others.some((l) => l.adm1Code === code && l.countryCode === city.countryCode);
+  const rivalAdm1 = strongestRival(byAdm1, city.adm1Code, sameCountry);
+  if (
+    ownAdm1 <= OWN_ADM1_MAX &&
+    rivalAdm1 &&
+    rivalAdm1.support >= Math.max(RIVAL_MIN_MENTIONS, cityMentions)
+  ) {
+    return {
+      shape: "rival-adm1",
+      rival: rivalAdm1,
+      ownSupport: ownAdm1,
+      cityMentions,
+      repaired: repairInto(
+        others,
+        mentions,
+        (l) => l.adm1Code === rivalAdm1.code,
+        (l) => ADM1.has(l.type)
+      ),
+    };
+  }
+
+  return null;
+}
+
+// The rival's strongest city if it would pin on its own; else the rival as a container.
+function repairInto(
+  others: GdeltLocation[],
+  mentions: Map<string, number>,
+  inside: (location: GdeltLocation) => boolean,
+  isContainer: (location: GdeltLocation) => boolean
+): Placement | null {
+  const city = mostMentioned(
+    others.filter((l) => CITY.has(l.type) && inside(l)),
+    mentions
+  );
+  if (city && (mentions.get(city.name) ?? 0) >= MIN_CITY_MENTIONS) {
+    return { kind: "PIN", location: city };
+  }
+  const container = mostMentioned(
+    others.filter((l) => isContainer(l) && inside(l)),
+    mentions
+  );
+  return container
+    ? { kind: "CONTAINER", location: container, regionId: regionIdFor(container) }
+    : null;
+}
 
 function summarize(
   candidates: GdeltLocation[],
@@ -108,6 +235,7 @@ export function explainPlacement(article: Article, data: RefData): PlacementTrac
     distinctLocations: 0,
     totalMentions: 0,
     demonymsDropped,
+    suspect: null,
   } as const;
 
   if (locations.length === 0) {
@@ -140,6 +268,7 @@ export function explainPlacement(article: Article, data: RefData): PlacementTrac
     distinctLocations: mentions.size,
     totalMentions: locations.length,
     demonymsDropped,
+    suspect: null,
   };
 
   const won = (level: LevelCandidate) => ({
@@ -176,11 +305,13 @@ export function explainPlacement(article: Article, data: RefData): PlacementTrac
         reason: "weak-city",
       };
     }
+    const pinned = mostMentioned(cityLocs, mentions)!;
     return {
       ...context,
       ...won(city),
-      placement: { kind: "PIN", location: mostMentioned(cityLocs, mentions)! },
+      placement: { kind: "PIN", location: pinned },
       reason: "city-survives",
+      suspect: suspectContainer(locations, pinned, mentions),
     };
   }
 
