@@ -321,6 +321,8 @@ export default function MapView() {
     NO: [4.5, 57.9, 31.1, 71.2],
     NL: [3.3, 50.7, 7.2, 53.6],
     EC: [-100.0, -5.5, -70.0, 2.5],
+    // Mainland: Easter Island, 3,500 km out, squeezed the country against the far edge.
+    CI: [-75.8, -56.0, -66.4, -17.5],
   };
 
   const CITY_ZOOM_PAD = 0.12;
