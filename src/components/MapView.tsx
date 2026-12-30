@@ -187,9 +187,17 @@ export default function MapView() {
     const observer = new ResizeObserver(measure);
     observer.observe(corner);
     observer.observe(group);
+    // The sheet's snap moves the corner (globals.css) without resizing it, which ResizeObserver
+    // can't see. Subtree, since the sheet mounts and unmounts with the mobile query.
+    const snaps = new MutationObserver(measure);
+    snaps.observe(ready.getContainer().parentElement ?? document.body, {
+      subtree: true,
+      attributeFilter: ["data-snap"],
+    });
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
+      snaps.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [ready]);

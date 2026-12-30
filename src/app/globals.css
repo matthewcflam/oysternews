@@ -468,6 +468,18 @@ main .bubbles {
     bottom: calc(var(--sheet-peek) + 12px);
   }
 
+  /* At half the sheet covers the peek offset, so the chrome rides its top edge instead: 50% of
+     the map is the half snap's visible height (.sheet[data-snap="half"]). MapView re-measures on
+     the snap change. At full there is no map to control, so the chrome stays under the sheet. */
+  main:has(.sheet[data-snap="half"]) .maplibregl-ctrl-bottom-right,
+  main:has(.sheet[data-snap="half"]) .maplibregl-ctrl-bottom-left {
+    bottom: 50%;
+  }
+
+  main:has(.sheet[data-snap="half"]) .notice {
+    bottom: calc(50% + 12px);
+  }
+
   .search {
     top: 14px;
     left: 12px;
