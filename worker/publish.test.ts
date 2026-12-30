@@ -21,6 +21,7 @@ import {
   MANIFEST_KEY,
   MIN_COUNTRIES,
   nextHistory,
+  POOL_PREFIX,
   pingHealthcheck,
   publish,
   REGIONS_PREFIX,
@@ -335,6 +336,79 @@ describe("publish", () => {
     expect(store.writes.indexOf(MANIFEST_KEY)).toBeGreaterThan(
       store.writes.findIndex((key) => key.startsWith(REGIONS_PREFIX))
     );
+  });
+
+  it("uploads the random pool before the manifest names it, and records it in history", async () => {
+    const store = memoryStore();
+    const pool = {
+      US: [
+        {
+          title: "t",
+          source: "s",
+          url: "https://a.com/1",
+          place: "p",
+          kind: "PIN",
+          date: "20260812110000",
+          image: "",
+          lat: 1,
+          lon: 2,
+          minzoom: 4,
+        },
+      ],
+    };
+    const result = await publish({
+      store,
+      archivePath,
+      groups: healthyGroups(),
+      regions: {},
+      pool,
+      watermark: "1",
+      now: NOW,
+    });
+    expect(result.published).toBe(true);
+    if (!result.published) return;
+
+    const poolKey = store.writes.find((key) => key.startsWith(POOL_PREFIX));
+    expect(poolKey).toMatch(/^archives\/pool-[0-9a-f]{8}\.json$/);
+    expect(store.writes.indexOf(MANIFEST_KEY)).toBeGreaterThan(store.writes.indexOf(poolKey ?? ""));
+    expect(result.manifest.poolUrl).toContain(poolKey);
+    expect(JSON.parse(String(store.data.get(poolKey ?? "")))).toEqual(pool);
+    expect(JSON.parse(String(store.data.get(HISTORY_KEY)))[0].pool).toBe(poolKey);
+  });
+
+  it("retains a live generation's random pool and prunes an aged-out one", async () => {
+    const seed: Record<string, string> = {
+      [HISTORY_KEY]: JSON.stringify(
+        [1, 2, 3].map((n) => ({
+          stamp: String(n),
+          archive: `archives/stories-gen${n}.pmtiles`,
+          pool: `archives/pool-gen${n}.json`,
+          groups: 3_000,
+        }))
+      ),
+    };
+    for (const n of [1, 2, 3]) {
+      seed[`archives/stories-gen${n}.pmtiles`] = `gen${n}`;
+      seed[`archives/pool-gen${n}.json`] = `gen${n}`;
+    }
+    const store = memoryStore(seed);
+
+    const result = await publish({
+      store,
+      archivePath,
+      groups: healthyGroups(),
+      regions: {},
+      pool: {},
+      watermark: "4",
+      now: NOW,
+    });
+    expect(result.published).toBe(true);
+
+    const remaining = await store.list(ARCHIVE_DIR);
+    expect(remaining).not.toContain("archives/pool-gen1.json");
+    expect(remaining).toContain("archives/pool-gen2.json");
+    expect(remaining).toContain("archives/pool-gen3.json");
+    expect(remaining.filter((key) => key.startsWith(POOL_PREFIX))).toHaveLength(3);
   });
 
   it("publishes nothing when a run has no cities, and the manifest omits citiesBase", async () => {

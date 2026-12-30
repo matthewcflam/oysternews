@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { CDN_BASE } from "../src/lib/cdn.ts";
-import type { CityShard, Manifest, StoryGroup } from "../src/lib/types.ts";
+import type { CityShard, Manifest, RandomPool, StoryGroup } from "../src/lib/types.ts";
 import { stampToMs } from "./fetch.ts";
 import type { RegionIndex } from "./regions.ts";
 import type { ArchiveStore } from "./store.ts";
@@ -11,6 +11,7 @@ export const ARCHIVE_DIR = "archives/";
 export const ARCHIVE_PREFIX = `${ARCHIVE_DIR}stories-`;
 export const REGIONS_PREFIX = `${ARCHIVE_DIR}regions-`;
 export const CITIES_PREFIX = `${ARCHIVE_DIR}cities-`;
+export const POOL_PREFIX = `${ARCHIVE_DIR}pool-`;
 export const HISTORY_KEY = "state/publish-history.json";
 
 export const REGIONS_VERSION = 2;
@@ -49,6 +50,7 @@ export type HistoryEntry = {
   // Absent on entries older than the region index; retention must read that as "no index".
   regions?: string;
   cities?: string;
+  pool?: string;
   groups: number;
 };
 
@@ -107,6 +109,7 @@ export function archivesToPrune(
   for (const entry of history.slice(-keep)) {
     live.add(entry.archive);
     if (entry.regions) live.add(entry.regions);
+    if (entry.pool) live.add(entry.pool);
     // City shards are a directory under one content-hashed prefix: every key beneath
     // entry.cities is live, or a run's own shards get pruned right after uploading.
     if (entry.cities) liveDirs.push(entry.cities);
@@ -133,6 +136,7 @@ export type PublishInput = {
   groups: StoryGroup[];
   regions: RegionIndex;
   cities?: Record<string, CityShard>;
+  pool?: RandomPool;
   watermark: string;
   now?: Date;
 };
@@ -245,6 +249,14 @@ export async function publish(input: PublishInput): Promise<PublishResult> {
     ARCHIVE_MAX_AGE
   );
 
+  let poolKey: string | undefined;
+  let poolUrl: string | undefined;
+  if (input.pool) {
+    const poolBody = `${JSON.stringify(input.pool)}\n`;
+    poolKey = `${POOL_PREFIX}${contentHash(Buffer.from(poolBody))}.json`;
+    poolUrl = await store.putText(poolKey, poolBody, "application/json", ARCHIVE_MAX_AGE);
+  }
+
   const cities = input.cities ?? {};
   const countryCodes = Object.keys(cities).sort();
   let citiesDir: string | undefined;
@@ -269,6 +281,7 @@ export async function publish(input: PublishInput): Promise<PublishResult> {
     regionsUrl,
     regionsVersion: REGIONS_VERSION,
     ...(citiesBase ? { citiesBase } : {}),
+    ...(poolUrl ? { poolUrl } : {}),
     generatedAt: now.toISOString(),
     watermark,
     stats: {
@@ -290,6 +303,7 @@ export async function publish(input: PublishInput): Promise<PublishResult> {
     archive: key,
     regions: regionsKey,
     ...(citiesDir ? { cities: citiesDir } : {}),
+    ...(poolKey ? { pool: poolKey } : {}),
     groups: stats.groups,
   });
   await store.putText(HISTORY_KEY, `${JSON.stringify(updated)}\n`, "application/json", 0);

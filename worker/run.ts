@@ -17,6 +17,7 @@ import {
   pingHealthcheck,
   publish,
 } from "./publish.ts";
+import { buildRandomPool, poolStats } from "./random-pool.ts";
 import { rankGroups } from "./rank.ts";
 import { assertUsable, loadRefData, type RefData, sourceCountry } from "./refdata.ts";
 import { buildRegionIndex, indexStats } from "./regions.ts";
@@ -104,6 +105,8 @@ export type RunSummary = {
   regionRows: number;
   cityShards: number;
   cityRecords: number;
+  randomCountries: number;
+  randomStories: number;
   published: boolean;
   bandRelaxed: boolean;
   violations: string[];
@@ -189,6 +192,8 @@ export async function run(options: RunOptions): Promise<RunSummary> {
   const regionStats = indexStats(regions);
   const cities = buildCityIndex(budgeted);
   const cityStats = cityIndexStats(cities);
+  const randomPool = buildRandomPool(budgeted);
+  const randomStats = poolStats(randomPool);
 
   await buildTiles(budgeted, countryTop, WORK_DIR, ARCHIVE_PATH);
 
@@ -198,6 +203,7 @@ export async function run(options: RunOptions): Promise<RunSummary> {
     groups: budgeted,
     regions,
     cities,
+    pool: randomPool,
     watermark: newestFetched,
     now,
   });
@@ -234,6 +240,8 @@ export async function run(options: RunOptions): Promise<RunSummary> {
     regionRows: regionStats.rows,
     cityShards: cityStats.shards,
     cityRecords: cityStats.cities,
+    randomCountries: randomStats.countries,
+    randomStories: randomStats.stories,
     published: result.published,
     bandRelaxed: result.published ? result.bandRelaxed : false,
     violations: result.published ? [] : result.violations,
@@ -254,6 +262,7 @@ export function formatSummary(summary: RunSummary): string {
     `groups       ${summary.groups} groups, ${summary.tier1Groups} tier-1, ${summary.countryTop} country-top, ${summary.overflow} overflow`,
     `panel        ${summary.regions} regions indexed, ${summary.regionRows} rows`,
     `cities       ${summary.cityShards} country shards, ${summary.cityRecords} clustered cities`,
+    `random       ${summary.randomStories} drawn pins in ${summary.randomCountries} countries`,
   ];
 
   if (summary.shortRows > 0) {

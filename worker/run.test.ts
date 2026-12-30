@@ -152,6 +152,8 @@ function summary(patch: Partial<RunSummary> = {}): RunSummary {
     regionRows: 2400,
     cityShards: 40,
     cityRecords: 900,
+    randomCountries: 120,
+    randomStories: 2800,
     published: true,
     bandRelaxed: false,
     violations: [],

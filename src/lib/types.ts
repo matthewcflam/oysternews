@@ -103,10 +103,30 @@ export type CityRecord = RegionEntry & {
 
 export type CityShard = CityRecord[];
 
+// One drawn pin, for the random-story button. The story fields mirror the tile feature's, so
+// panelStory() reads both; minzoom says how far in the camera must be for the dot to draw.
+export type PoolStory = {
+  title: string;
+  source: string;
+  url: string;
+  place: string;
+  kind: string;
+  date: string;
+  image: string;
+  lat: number;
+  lon: number;
+  minzoom: number;
+};
+
+// Keyed by FIPS country code, so a pick can be uniform over countries before stories.
+export type RandomPool = Record<string, PoolStory[]>;
+
 export type Manifest = {
   archive: string;
   url: string;
   regionsUrl?: string;
+  // Absent on manifests older than random stories: the button must say so, not fail.
+  poolUrl?: string;
   // Absent or 1: the browser must treat a continent click as unavailable, not empty.
   regionsVersion?: number;
   citiesBase?: string;
