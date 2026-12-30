@@ -412,6 +412,45 @@ region-level claims for them, WRONG where the human accepted them. As
 pre-registered, the owner judges the draw (`j9yl0t-761adb-200`, frozen in
 `audit_sample_rival.jsonl` before judging). The calibration was not re-run.
 
+**Gate 1 overridden by the owner (2026-12-30).** The owner chose to have Claude
+judge the draw anyway, knowing it failed calibration. Gate 2 (spot-check) was
+not run. Every verdict below is Claude's and carries the measured bias: stricter
+than the human on "no particular place" stories and region-level claims.
+Four blind subagents of 50 rows each, with the two variants of one story always
+in different batches (`judged-j9yl0t-761adb-200-claude.jsonl`).
+
+**Result: neither shape ships.** As scored (`score-audit --paired`):
+
+| Shape | Judgeable pairs | Current right | Repaired right | b / c | McNemar p | Gate |
+|---|---|---|---|---|---|---|
+| rival-country | 36 | 22.2% | 50.0% | 15 / 5 | 0.041 | SHIP |
+| rival-adm1 | 36 | 44.4% | 30.6% | 9 / 14 | 0.40 | no |
+
+The rival-country SHIP doesn't hold. The draw is by URL, and syndication puts one
+story under many URLs. The 40 country pairs are only 24 distinct headlines
+("Life goes on in Havana" ×5, a Plato Gold press release ×5, "AI raced ahead"
+×6), and 10 of the 15 b pairs are those two stories. McNemar assumes independent
+pairs. With one pair per distinct headline the result is **rival-country b 7 /
+c 5, p = 0.77; rival-adm1 b 7 / c 7, p = 1.0**. The pre-registration didn't say
+to dedupe, but a test whose assumption is broken isn't a fired criterion. The
+repair is not wired in.
+
+What the pairs show:
+- The repair wins when GDELT anchored a named place to a homonym or to a
+  water body: Havana ← Casablanca, Western NSW ← Bathurst (Gambia), Jeddah/Jazan ←
+  "Red Sea, Djibouti", Hawaii ← Big Island (NY), Thurrock ← Coryton (Devon).
+- It loses when the pin was a correct big city and the rival was a second place
+  in the story: Chicago → Toronto (United plane fires), Dallas → Hungary,
+  Tucson → New Mexico, Philadelphia → Stanford.
+- Mention support can't tell these apart. A gazetteer, or a headline-text check
+  (does the headline name the pin or the rival?), could. Neither exists here.
+
+Reported, not gating: suspects as placed now 25/76 right against controls 19/35
+(Fisher p = 0.038). The flag finds bad pins, even though the repair doesn't fix
+them reliably. Controls 54.3% [38.2, 69.5] (Claude-judged; `PUBLISHED_ACCURACY`
+unchanged). The draw tool should dedupe by normalised headline before any
+further paired draw.
+
 ### Rejected Alternatives
 
 - **Rule S (specificity-first)** — the original spec. Killed by its own
