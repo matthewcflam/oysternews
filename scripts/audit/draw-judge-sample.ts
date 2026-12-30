@@ -81,7 +81,6 @@ async function alreadyDrawn(): Promise<{ urls: Set<string>; titles: Set<string> 
   return { urls: seen, titles };
 }
 
-
 function claimFor(kind: string, placedAt: string): string {
   return kind === "CONTAINER" ? `Somewhere in ${placedAt}` : placedAt;
 }
@@ -311,7 +310,12 @@ async function main(): Promise<void> {
 
   if (args.includes("--stratum")) {
     if (args[args.indexOf("--stratum") + 1] !== "rival") throw new Error("--stratum takes: rival");
-    await drawRival(population, { seed, bundles, excluded: excluded.size, priorTitles: prior.titles });
+    await drawRival(population, {
+      seed,
+      bundles,
+      excluded: excluded.size,
+      priorTitles: prior.titles,
+    });
     return;
   }
 

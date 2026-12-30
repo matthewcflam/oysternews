@@ -201,7 +201,9 @@ async function main(): Promise<void> {
   if (args.includes("--paired")) {
     // McNemar assumes independent pairs; a syndicated story under two URLs is one pair, not two.
     // --allow-duplicates only re-scores round 1 (j9yl0t-761adb-200), which predates the dedupe.
-    const dupes = duplicateHeadlines(rows.filter((r) => r.record.variant === "current").map((r) => r.record));
+    const dupes = duplicateHeadlines(
+      rows.filter((r) => r.record.variant === "current").map((r) => r.record)
+    );
     if (dupes.length && !args.includes("--allow-duplicates")) {
       throw new Error(
         `${dupes.length} headlines appear in more than one pair (e.g. "${dupes[0]}"); ` +
