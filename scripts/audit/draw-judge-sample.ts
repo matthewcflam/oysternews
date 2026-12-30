@@ -16,6 +16,13 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const AUDIT_DIR = path.join(REPO_ROOT, "docs", "research", "placement-audit");
 const SAMPLE_OUT = path.join(AUDIT_DIR, "audit_sample_judge.jsonl");
 const SHEET_OUT = path.join(REPO_ROOT, "build", "judge.html");
+const RIVAL_SAMPLE_OUT = path.join(AUDIT_DIR, "audit_sample_rival.jsonl");
+const RIVAL_SHEET_OUT = path.join(REPO_ROOT, "build", "judge-rival.html");
+const RIVAL_ROWS_OUT = path.join(REPO_ROOT, "build", "judge-rival-rows.json");
+
+// Pre-registered in DESIGN.md#placement (rival-container repair). Do not edit to fit a result.
+const RIVAL_PER_SHAPE = 40;
+const RIVAL_CONTROLS = 40;
 
 const DEFAULT_N = 90;
 const DEFAULT_BUNDLES = 8;
@@ -37,6 +44,10 @@ type SampleRecord = {
   placedAt: string;
   /** Not shown to the judge. Joined back by score-audit.ts. */
   trace: PlacementTrace;
+  /** Rival draws only, never shown to the judge: which arm, and which story it pairs with. */
+  stratum?: "rival-country" | "rival-adm1" | "control";
+  variant?: "current" | "repaired";
+  pair?: string;
 };
 
 /** Deterministic PRNG so a draw can be reproduced from its seed alone. */
@@ -293,6 +304,12 @@ async function main(): Promise<void> {
     });
   }
 
+  if (args.includes("--stratum")) {
+    if (args[args.indexOf("--stratum") + 1] !== "rival") throw new Error("--stratum takes: rival");
+    await drawRival(population, { seed, bundles, excluded: excluded.size });
+    return;
+  }
+
   // The shuffle is reproducible from the seed; the population is not (see judge-draw-id.ts).
   const rand = mulberry32(seed);
   for (let i = population.length - 1; i > 0; i--) {
@@ -331,6 +348,96 @@ async function main(): Promise<void> {
 
   Score the returned file with:
     node scripts/audit/score-audit.ts <judged-${drawId}.jsonl>
+`);
+}
+
+function shuffle<T>(items: T[], rand: () => number): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+// Each suspect is judged twice, as two unlinked rows: where Rule H put it and where the repair
+// would. The judge sees neither the arm nor the pairing (DESIGN.md#placement).
+async function drawRival(
+  population: SampleRecord[],
+  meta: { seed: number; bundles: number; excluded: number }
+): Promise<void> {
+  const rand = mulberry32(meta.seed);
+  shuffle(population, rand);
+
+  const pins = population.filter((r) => r.kind === "PIN");
+  const unrepairable = pins.filter((r) => r.trace.suspect && !r.trace.suspect.repaired);
+  const pick = (shape: "rival-country" | "rival-adm1") =>
+    pins
+      .filter((r) => r.trace.suspect?.shape === shape && r.trace.suspect.repaired)
+      .slice(0, RIVAL_PER_SHAPE);
+  const country = pick("rival-country");
+  const adm1 = pick("rival-adm1");
+  const controls = pins.filter((r) => !r.trace.suspect).slice(0, RIVAL_CONTROLS);
+
+  const rows: SampleRecord[] = [];
+  for (const [stratum, records] of [
+    ["rival-country", country],
+    ["rival-adm1", adm1],
+  ] as const) {
+    for (const record of records) {
+      const repaired = record.trace.suspect?.repaired;
+      if (!repaired || repaired.kind === "DROP") continue;
+      rows.push({ ...record, stratum, variant: "current", pair: record.url });
+      rows.push({
+        ...record,
+        stratum,
+        variant: "repaired",
+        pair: record.url,
+        kind: repaired.kind,
+        placedAt: repaired.location.name,
+      });
+    }
+  }
+  for (const record of controls) rows.push({ ...record, stratum: "control", variant: "current" });
+
+  shuffle(rows, rand);
+  const fingerprint = drawFingerprint(rows.map((r) => r.url));
+  rows.forEach((record, i) => {
+    record.id = `${meta.seed.toString(36)}-${fingerprint}-${i}`;
+  });
+  const drawId = `${meta.seed.toString(36)}-${fingerprint}-${rows.length}`;
+  const sheetMeta = {
+    drawId,
+    seed: meta.seed,
+    fingerprint,
+    bundles: meta.bundles,
+    stratum: "rival",
+    drawnAt: new Date().toISOString(),
+    populationSize: population.length,
+    excludedFromPriorDraws: meta.excluded,
+  };
+
+  await mkdir(path.dirname(RIVAL_SHEET_OUT), { recursive: true });
+  await writeFile(RIVAL_SAMPLE_OUT, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  await writeFile(RIVAL_SHEET_OUT, sheetHtml(rows, sheetMeta));
+  const blind = rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    domain: r.domain,
+    claim: claimFor(r.kind, r.placedAt),
+  }));
+  await writeFile(RIVAL_ROWS_OUT, JSON.stringify({ meta: sheetMeta, records: blind }, null, 1));
+
+  console.log(`
+  rival draw ${drawId}: ${rows.length} rows from ${pins.length} pins, seed ${meta.seed}
+       rival-country ${country.length} pairs, rival-adm1 ${adm1.length} pairs, ${controls.length} controls
+       ${unrepairable.length} suspects had no repair and were left out (counted, per the pre-registration)
+
+  sample  ${path.relative(REPO_ROOT, RIVAL_SAMPLE_OUT)}   (arms and traces — do NOT send this)
+  sheet   ${path.relative(REPO_ROOT, RIVAL_SHEET_OUT)}
+  rows    ${path.relative(REPO_ROOT, RIVAL_ROWS_OUT)}   (blind rows for the Claude judge)
+
+  Score with:
+    node scripts/audit/score-audit.ts <judged>.jsonl --sample ${path.relative(REPO_ROOT, RIVAL_SAMPLE_OUT)} --paired
 `);
 }
 

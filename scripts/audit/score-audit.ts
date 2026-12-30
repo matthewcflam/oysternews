@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { wilson } from "../../src/lib/audit-score.ts";
+import { agreement, fisherExact, mcnemarExact, wilson } from "../../src/lib/audit-score.ts";
 import type { PlacementTrace } from "../../worker/place.ts";
 import { drawFingerprint, fingerprintOf } from "./judge-draw-id.ts";
 
@@ -34,6 +34,9 @@ const THRESHOLDS = {
 };
 
 type Judgement = { id: string; verdict: string; reason: string };
+
+// Pre-registered in DESIGN.md#placement (rival-container repair). Do not edit to fit a result.
+const RIVAL_GATES = { calibrationMinAgree: 80, spotCheckMaxDisagree: 15, mcnemarAlpha: 0.05 };
 type SampleRecord = {
   id: string;
   title: string;
@@ -42,6 +45,9 @@ type SampleRecord = {
   kind: "PIN" | "CONTAINER";
   placedAt: string;
   trace: PlacementTrace;
+  stratum?: "rival-country" | "rival-adm1" | "control";
+  variant?: "current" | "repaired";
+  pair?: string;
 };
 
 function readJsonl<T>(body: string): T[] {
@@ -55,8 +61,101 @@ function band(kind: "PIN" | "CONTAINER", lower: number): string {
   return THRESHOLDS[kind].find((t) => lower >= t.min)!.verdict;
 }
 
+const isJudgeable = (v: string) => v === "CORRECT" || v === "WRONG";
+
+async function agreeReport(args: string[]): Promise<void> {
+  const i = args.indexOf("--agree");
+  const [aPath, bPath] = [args[i + 1], args[i + 2]];
+  const gate = args.includes("--gate") ? args[args.indexOf("--gate") + 1] : "calibration";
+  if (!aPath || !bPath)
+    throw new Error(
+      "usage: --agree <reference.jsonl> <other.jsonl> [--gate calibration|spotcheck]"
+    );
+  const a = readJsonl<Judgement>(await readFile(aPath, "utf8"));
+  const b = readJsonl<Judgement>(await readFile(bPath, "utf8"));
+  const r = agreement(a, b);
+  console.log(
+    `\n  ${path.basename(aPath)} vs ${path.basename(bPath)}` +
+      `\n  both judgeable ${r.both}, agree ${r.agree} = ${r.rate.toFixed(1)}%, kappa ${r.kappa.toFixed(2)}`
+  );
+  const pass =
+    gate === "spotcheck"
+      ? 100 - r.rate <= RIVAL_GATES.spotCheckMaxDisagree
+      : r.rate >= RIVAL_GATES.calibrationMinAgree;
+  console.log(
+    gate === "spotcheck"
+      ? `  spot-check gate (disagree <= ${RIVAL_GATES.spotCheckMaxDisagree}%): ${pass ? "PASS — Claude's verdicts stand" : "FAIL — the owner judges the whole sheet"}\n`
+      : `  calibration gate (agree >= ${RIVAL_GATES.calibrationMinAgree}%): ${pass ? "PASS — Claude may judge the draw" : "FAIL — the owner judges the sheet"}\n`
+  );
+}
+
+function pairedReport(rows: (Judgement & { record: SampleRecord })[]): void {
+  console.log("\n  rival-container repair, paired (DESIGN.md#placement pre-registration)\n");
+  const correctOf = (set: typeof rows) => set.filter((r) => r.verdict === "CORRECT").length;
+
+  for (const stratum of ["rival-country", "rival-adm1"] as const) {
+    const byPair = new Map<string, { current?: string; repaired?: string }>();
+    for (const r of rows.filter((x) => x.record.stratum === stratum)) {
+      const key = r.record.pair ?? r.record.url;
+      const entry = byPair.get(key) ?? {};
+      if (r.record.variant) entry[r.record.variant] = r.verdict;
+      byPair.set(key, entry);
+    }
+    let both = 0,
+      onlyRepaired = 0,
+      onlyCurrent = 0,
+      neither = 0,
+      incomplete = 0;
+    for (const { current, repaired } of byPair.values()) {
+      if (!current || !repaired || !isJudgeable(current) || !isJudgeable(repaired)) {
+        incomplete++;
+        continue;
+      }
+      if (current === "CORRECT" && repaired === "CORRECT") both++;
+      else if (repaired === "CORRECT") onlyRepaired++;
+      else if (current === "CORRECT") onlyCurrent++;
+      else neither++;
+    }
+    const n = both + onlyRepaired + onlyCurrent + neither;
+    const p = mcnemarExact(onlyRepaired, onlyCurrent);
+    const ship = onlyRepaired > onlyCurrent && p < RIVAL_GATES.mcnemarAlpha;
+    const pct = (x: number) => (n ? ((100 * x) / n).toFixed(1) : "-");
+    console.log(
+      `  ${stratum}: ${n} judgeable pairs (${incomplete} with a Can't-tell side, excluded)`
+    );
+    console.log(
+      `    current correct  ${pct(both + onlyCurrent)}%   repaired correct  ${pct(both + onlyRepaired)}%`
+    );
+    console.log(
+      `    discordant: repair-only right ${onlyRepaired}, current-only right ${onlyCurrent}, McNemar p=${p.toFixed(4)}`
+    );
+    console.log(
+      `    => ${ship ? "SHIP the repair for this shape" : "DO NOT SHIP — the gate did not clear"}\n`
+    );
+  }
+
+  const suspects = rows.filter(
+    (r) =>
+      r.record.stratum !== "control" && r.record.variant === "current" && isJudgeable(r.verdict)
+  );
+  const controls = rows.filter((r) => r.record.stratum === "control" && isJudgeable(r.verdict));
+  const sc = correctOf(suspects);
+  const cc = correctOf(controls);
+  const [lo, hi] = wilson(cc, controls.length);
+  console.log("  reported, not gating");
+  console.log(
+    `    suspects as placed now ${sc}/${suspects.length}, controls ${cc}/${controls.length}, ` +
+      `Fisher p=${fisherExact(sc, suspects.length - sc, cc, controls.length - cc).toFixed(4)}`
+  );
+  console.log(
+    `    unflagged pins (controls) ${controls.length ? ((100 * cc) / controls.length).toFixed(1) : "-"}% ` +
+      `[${lo.toFixed(1)}, ${hi.toFixed(1)}] — Claude-judged; PUBLISHED_ACCURACY is not updated from this\n`
+  );
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  if (args.includes("--agree")) return agreeReport(args);
   const judgedPath = args.find((a) => !a.startsWith("--"));
   if (!judgedPath) {
     console.error("usage: node scripts/audit/score-audit.ts judged-<draw>.jsonl [--sample path]");
@@ -98,6 +197,11 @@ async function main(): Promise<void> {
 
   const unknown = judged.length - rows.length;
   if (unknown) console.log(`\n  WARN  ${unknown} verdicts had no matching sample record`);
+
+  if (args.includes("--paired")) {
+    pairedReport(rows);
+    return;
+  }
 
   console.log(`\n  ${judged.length} judged of ${sample.size} drawn\n`);
   console.log("  level        judgeable  correct   accuracy   95% Wilson        threshold");
