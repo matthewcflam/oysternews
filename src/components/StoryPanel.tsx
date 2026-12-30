@@ -2,17 +2,20 @@
 
 import { type PanelStory, placeLine, publishedAt } from "@/lib/story";
 import PanelTab from "./PanelTab";
+import { AnotherButton } from "./RandomStory";
 import StoryImage, { useStoryImage } from "./StoryImage";
 
 export type StoryPanelProps = {
   story: PanelStory;
   collapsed: boolean;
   onToggle: () => void;
+  // Set only for a story the random button opened.
+  onAnother?: () => void;
 };
 
 const SCROLL_ID = "story-panel-content";
 
-export default function StoryPanel({ story, collapsed, onToggle }: StoryPanelProps) {
+export default function StoryPanel({ story, collapsed, onToggle, onAnother }: StoryPanelProps) {
   const { src: image, reject } = useStoryImage(story);
 
   // One clock reading for the whole panel, so rows never disagree across a minute boundary.
@@ -45,6 +48,8 @@ export default function StoryPanel({ story, collapsed, onToggle }: StoryPanelPro
           <a className="panel__cta" href={story.url} target="_blank" rel="noopener noreferrer">
             Read The Story
           </a>
+
+          {onAnother && <AnotherButton onClick={onAnother} />}
         </div>
       </div>
 

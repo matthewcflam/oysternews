@@ -56,6 +56,7 @@ import {
 import { loadManifest } from "@/lib/manifest";
 import { PIN_PIXEL_RATIO, trianglePin } from "@/lib/pin";
 import type { PlaceEntry } from "@/lib/place-search";
+import { loadRandomPool, pickRandom, poolPanelStory } from "@/lib/random-pool";
 import {
   type BboxTable,
   bboxFor,
@@ -76,11 +77,11 @@ import {
 } from "@/lib/spiderfy";
 import { type PanelStory, panelStory } from "@/lib/story";
 import { sameKeys, topKeys } from "@/lib/top";
-import type { CityShard, RegionIndex } from "@/lib/types";
+import type { CityShard, RandomPool, RegionIndex } from "@/lib/types";
 import { MOBILE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import BottomSheet from "./BottomSheet";
 import CornerPanel, { ICON_SIZE, type PanelPos } from "./CornerPanel";
-import RandomStoryPlaceholder from "./RandomStoryPlaceholder";
+import RandomPanel, { type RandomStatus, RandomStoryContent } from "./RandomStory";
 import RegionPanel, { RegionContent } from "./RegionPanel";
 import SearchBar from "./SearchBar";
 import SheetStory from "./SheetStory";
@@ -110,6 +111,10 @@ const sheetHalf = (map: MapLibreMap) => map.getContainer().clientHeight * 0.5;
 
 // Gap kept between a selected pin and the top edge of the half-open sheet.
 const PIN_CLEARANCE = 56;
+
+// A random pick lands at least this far in, so the pin has some place around it, and always past
+// its own minzoom, or the dot isn't in the tiles yet when the camera arrives.
+const RANDOM_MIN_ZOOM = 5;
 
 const HEADLINES_STORAGE_KEY = "oyster.headlines";
 const LABELS_STORAGE_KEY = "oyster.labels";
@@ -276,6 +281,16 @@ export default function MapView() {
 
   const [bboxes, setBboxes] = useState<BboxTable | null>(null);
 
+  // undefined until the manifest lands; null when it predates the random pool.
+  const [poolUrl, setPoolUrl] = useState<string | null | undefined>(undefined);
+  const [poolState, setPoolState] = useState<"idle" | "loading" | "failed">("idle");
+  const poolRef = useRef<RandomPool | null>(null);
+  // Per session: no story repeats until every one has been shown.
+  const seenRandom = useRef(new Set<string>());
+  // The URL, not a flag: any other way of opening a story then drops the re-roll by itself.
+  const [randomUrl, setRandomUrl] = useState<string | null>(null);
+  const [restCollapsed, setRestCollapsed] = useState(false);
+
   const markSelected = (url: string | null) => {
     const map = mapRef.current;
     const previous = selectedUrl.current;
@@ -377,7 +392,7 @@ export default function MapView() {
     clearRegion();
   };
 
-  const selectStory = (selected: PanelStory, at: [number, number]) => {
+  const selectStory = (selected: PanelStory, at: [number, number], flyZoom?: number) => {
     const map = mapRef.current;
     if (!map) return;
 
@@ -387,6 +402,17 @@ export default function MapView() {
 
     setStory(selected);
 
+    // A random pick is usually off-screen: fly there, centred in what the sheet leaves visible.
+    // offset, not padding: flyTo's padding sticks to the map and would skew every later camera.
+    if (flyZoom !== undefined) {
+      map.flyTo({
+        center: at,
+        zoom: flyZoom,
+        offset: [0, mobileRef.current ? -sheetHalf(map) / 2 : 0],
+      });
+      return;
+    }
+
     // The sheet rises to half: if the pin would end up under it, slide the map up so it sits
     // in the visible half instead.
     if (mobileRef.current) {
@@ -395,6 +421,43 @@ export default function MapView() {
       if (overlap > 0) map.panBy([0, overlap]);
     }
   };
+
+  const surpriseMe = async () => {
+    if (!mapRef.current || !poolUrl || poolState === "loading") return;
+
+    let pool = poolRef.current;
+    if (!pool) {
+      setPoolState("loading");
+      try {
+        pool = await loadRandomPool(poolUrl);
+        poolRef.current = pool;
+      } catch {
+        setPoolState("failed");
+        return;
+      }
+    }
+
+    // A row the link-out allowlist rejects is skipped, not shown; the bag stops this looping.
+    let pick = pickRandom(pool, seenRandom.current);
+    let selected = pick && poolPanelStory(pick);
+    for (let tries = 0; pick && !selected && tries < 20; tries++) {
+      pick = pickRandom(pool, seenRandom.current);
+      selected = pick && poolPanelStory(pick);
+    }
+    if (!pick || !selected) {
+      setPoolState("failed");
+      return;
+    }
+
+    setPoolState("idle");
+    setRandomUrl(selected.url);
+    selectStory(selected, [pick.lon, pick.lat], Math.max(RANDOM_MIN_ZOOM, pick.minzoom + 0.5));
+  };
+
+  const randomStatus: RandomStatus =
+    poolUrl === undefined ? "loading" : poolUrl === null ? "unavailable" : poolState;
+
+  const onAnother = story && story.url === randomUrl ? () => void surpriseMe() : undefined;
 
   const selectPlace = async (place: PlaceEntry) => {
     const map = mapRef.current;
@@ -571,6 +634,7 @@ export default function MapView() {
         setRegionsUrl(manifest.regionsUrl ?? null);
         setRegionsVersion(manifest.regionsVersion ?? 1);
         setCitiesBase(manifest.citiesBase ?? null);
+        setPoolUrl(manifest.poolUrl ?? null);
 
         for (const layer of hitLayers()) map.addLayer(layer);
         for (const layer of boundaryLayers()) map.addLayer(layer);
@@ -830,6 +894,7 @@ export default function MapView() {
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
+        setPoolUrl(null);
         // The one failure where the map is otherwise healthy, so nothing else would say why it's empty.
         setError(
           `Story data unavailable — could not read the manifest. (${
@@ -947,7 +1012,7 @@ export default function MapView() {
           onClose={story ? clearStory : panel ? clearRegion : undefined}
         >
           {story ? (
-            <SheetStory story={story} />
+            <SheetStory story={story} onAnother={onAnother} />
           ) : panel ? (
             <RegionContent
               name={panel.name}
@@ -959,13 +1024,18 @@ export default function MapView() {
               onZoom={panel.onZoom}
             />
           ) : (
-            <RandomStoryPlaceholder />
+            <RandomStoryContent status={randomStatus} onSurprise={() => void surpriseMe()} />
           )}
         </BottomSheet>
       )}
 
       {!mobile && story && (
-        <StoryPanel story={story} collapsed={collapsed} onToggle={togglePanel} />
+        <StoryPanel
+          story={story}
+          collapsed={collapsed}
+          onToggle={togglePanel}
+          onAnother={onAnother}
+        />
       )}
 
       {!mobile && !story && panel && (
@@ -981,6 +1051,16 @@ export default function MapView() {
           onToggle={togglePanel}
         />
       )}
+
+      {!mobile && !story && !panel && (
+        <RandomPanel
+          status={randomStatus}
+          onSurprise={() => void surpriseMe()}
+          collapsed={restCollapsed}
+          onToggle={() => setRestCollapsed(!restCollapsed)}
+        />
+      )}
+
       {provider === "openfreemap" && (
         <div className="notice notice--info">
           Keyless basemap (OpenFreeMap escape hatch). Set <code>NEXT_PUBLIC_MAPTILER_KEY</code> for

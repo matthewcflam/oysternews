@@ -1151,6 +1151,54 @@ main.about {
   line-height: 1.45;
 }
 
+.sheet__random-btn:not(:disabled) {
+  cursor: pointer;
+}
+
+.sheet__random-btn:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+.sheet__random-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* The desktop resting panel hosts the sheet's random content; the sheet's grab strip gave it the
+   top space it has no strip for here. */
+.panel--random .sheet__story {
+  padding-top: 20px;
+}
+
+.panel--random .sheet__story .panel__byline {
+  padding-right: 0;
+}
+
+/* Secondary to "Read The Story": same shape, outline instead of fill. */
+.panel__another {
+  display: block;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 10px 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 12px;
+  background: none;
+  color: #ffffff;
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.panel__another:hover {
+  border-color: #ffffff;
+}
+
+.panel__another:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
 /* Region content in the sheet: the grab strip already gives the head its top space, and the
    list grows with the sheet instead of the desktop panel's fixed height. */
 .sheet .panel__head {
