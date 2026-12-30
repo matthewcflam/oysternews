@@ -403,6 +403,15 @@ controls (Fisher exact, the weak-city precedent), and the controls' accuracy as 
 fresh, Claude-judged read of the shipped pin rule. `PUBLISHED_ACCURACY` is not
 changed by this draw: it is human-judged and comes from an unstratified draw.
 
+**Gate 1 fired (2026-12-30).** Claude re-judged the 90 blind c29ce-90 rows
+(`judged-c29ce-90-claude.jsonl`, three subagents of 30, no tools). It agreed
+with the human on 59 of the 74 rows both judged judgeable, **79.7%, κ = 0.54**:
+under the 80% bar by one row. The disagreement is directional. Claude was
+stricter on 12 of the 15: it marked "no particular place" stories, and
+region-level claims for them, WRONG where the human accepted them. As
+pre-registered, the owner judges the draw (`j9yl0t-761adb-200`, frozen in
+`audit_sample_rival.jsonl` before judging). The calibration was not re-run.
+
 ### Rejected Alternatives
 
 - **Rule S (specificity-first)** — the original spec. Killed by its own
