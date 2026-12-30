@@ -349,6 +349,60 @@ nothing to contrast against — while costing a third circle layer of
 overdraw on a phone. The disclosure is textual instead: the panel names the
 place the rule chose and says a rule chose it, identically on every story.
 
+### Rival-container repair: pre-registration (2026-12-30)
+
+**Written and committed before any record was drawn or judged.** The numbers below
+do not move after the result is known.
+
+The failure: GDELT resolves a name to a same-named place elsewhere, and Rule H
+pins it on raw count. Seen live: "Life goes on in Havana the day after" pinned at
+Casablanca, Morocco (the Havana Bay neighbourhood, ×9 against Havana ×2, Cuba
+named ×3, Morocco never), Hawaii's "Big Island" at Big Island, New York, the Rose
+Parade at Pasadena, Texas.
+
+Measured before designing:
+- A plain containment check ("the city isn't in the top country/state") has no
+  signal on the judged c29ce-90 pins: it flags 20 judgeable pins, 35% wrong,
+  against a 32% base.
+- GDELT can't serve as its own gazetteer: across an 8-bundle window, 0 of 153
+  flagged names were ever resolved inside the rival container by any other
+  article. GDELT maps a name to one feature consistently, so re-geocoding is out.
+
+The two shapes (`suspectContainer`, `worker/place.ts`). "Support" is every
+surviving mention inside a container, at any level, excluding the pinned city.
+Both apply only to a `city-survives` pin.
+- **rival-country:** the city's own country has 0 support, and another country
+  has ≥ `RIVAL_MIN_MENTIONS` (2). 5.6% of 1,313 live pins. It has no "rival ≥
+  city" clause: Casablanca ×9 against Cuba's 5 would escape one.
+- **rival-adm1:** the city's own ADM1 has ≤ `OWN_ADM1_MAX` (1) support, and
+  another ADM1 in the same country has ≥ max(2, the city's mentions). 7.0%.
+
+The repair: the rival's most-mentioned city if it has ≥ `MIN_CITY_MENTIONS`;
+otherwise a CONTAINER at the rival's most-mentioned country/ADM1 mention;
+otherwise no repair. A suspect with no repair can't be compared, so it is left
+out of the draw and only counted.
+
+The draw: up to 40 suspects per shape, each judged twice as separate blind rows
+(current placement, repaired placement), plus 40 random unflagged pins as
+controls. The sheet is unchanged: headline, source and claim only. **The judge is
+Claude** (owner's decision), with gates:
+
+1. **Calibration.** The same judge re-judges the 90 blind c29ce-90 rows. Proceed
+   only if it agrees with the human verdict on ≥ 80% of the rows both judged
+   judgeable. Cohen's κ is reported. Below 80%, the owner judges the sheet instead.
+2. **Spot-check.** The owner re-judges a seeded random 20% of the new sheet. If
+   they disagree with Claude on > 15% of those rows, the owner judges the whole
+   sheet and Claude's verdicts are discarded.
+3. **Per shape, decided independently.** Take the pairs where both rows are
+   judgeable; b = repaired CORRECT and current WRONG, c = the reverse. The repair
+   ships for that shape only if b > c **and** the exact two-sided McNemar test on
+   (b, c) gives p < 0.05. Otherwise that shape does not ship.
+
+Reported, not gating: current-placement accuracy of the suspects against the
+controls (Fisher exact, the weak-city precedent), and the controls' accuracy as a
+fresh, Claude-judged read of the shipped pin rule. `PUBLISHED_ACCURACY` is not
+changed by this draw: it is human-judged and comes from an unstratified draw.
+
 ### Rejected Alternatives
 
 - **Rule S (specificity-first)** — the original spec. Killed by its own
