@@ -14,8 +14,9 @@ export const MIN_CITY_MENTIONS = 2;
 // Hawaii's "Big Island" to New York). Measured on 1,313 live pins, 2026-12-30: the rival-country
 // shape fires on 5.6%, the rival-adm1 shape on 7.0%, mixed with real stories. The country shape
 // has no "rival >= city" clause: Casablanca x9 against Cuba's 5 would escape it, and a country
-// never named at all is the signal there. Audit-only until a
-// judged draw clears the pre-registered bar in DESIGN.md#placement; placeStory ignores them.
+// never named at all is the signal there. A suspect is re-placed only when its headline names
+// the rival and not the pin: the shapes alone did not beat the pin (round 1), the headline-gated
+// repair did, 36 pairs to 6 (round 2, DESIGN.md#placement).
 export const RIVAL_MIN_MENTIONS = 2;
 export const OWN_ADM1_MAX = 1;
 
@@ -51,6 +52,8 @@ export type PlacementReason =
   | "no-usable-level"
   | "weak-city"
   | "city-survives"
+  | "rival-country"
+  | "rival-adm1"
   | "adm1-dominates"
   | "country-dominates"
   | "adm1-only"
@@ -355,12 +358,23 @@ export function explainPlacement(article: Article, data: RefData): PlacementTrac
       };
     }
     const pinned = mostMentioned(cityLocs, mentions)!;
+    const suspect = suspectContainer(locations, pinned, mentions, article.title);
+    if (suspect?.headline === "rival" && suspect.repaired?.location) {
+      return {
+        ...context,
+        winnerMentions: mentions.get(suspect.repaired.location.name) ?? 0,
+        tieBroken: false,
+        placement: suspect.repaired,
+        reason: suspect.shape,
+        suspect,
+      };
+    }
     return {
       ...context,
       ...won(city),
       placement: { kind: "PIN", location: pinned },
       reason: "city-survives",
-      suspect: suspectContainer(locations, pinned, mentions, article.title),
+      suspect,
     };
   }
 

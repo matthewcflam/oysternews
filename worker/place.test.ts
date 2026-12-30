@@ -507,6 +507,43 @@ describe("headlineNames", () => {
       refdata
     );
     expect(trace.suspect?.headline).toBe("rival");
-    expect(trace.placement.location?.name).toBe("Casablanca, Grand Casablanca, Morocco");
+  });
+});
+
+describe("headline-gated rival repair", () => {
+  it("re-places Havana's Casablanca at Havana when the headline names Havana", () => {
+    const story = { ...havanaStory(), title: "Life goes on in Havana the day after" };
+    const trace = explainPlacement(story, refdata);
+    expect(trace.reason).toBe("rival-country");
+    expect(trace.placement).toMatchObject({
+      kind: "PIN",
+      location: { name: "Havana, Ciudad De La Habana, Cuba" },
+    });
+    expect(placeStory(story, refdata)).toEqual(trace.placement);
+  });
+
+  it("re-places Big Island at the Hawaii container when only Hawaii is named", () => {
+    const trace = explainPlacement(
+      { ...bigIslandStory(), title: "Evacuation orders lifted for brush fire in Hawaii" },
+      refdata
+    );
+    expect(trace.reason).toBe("rival-adm1");
+    expect(trace.placement).toMatchObject({ kind: "CONTAINER", regionId: "USHI" });
+  });
+
+  it("keeps the pin when the headline names it too", () => {
+    const trace = explainPlacement(
+      { ...bigIslandStory(), title: "Brush fire on Hawaii's Big Island" },
+      refdata
+    );
+    expect(trace.suspect?.headline).toBe("both");
+    expect(trace.reason).toBe("city-survives");
+    expect(trace.placement.location?.name).toBe("Big Island, New York, United States");
+  });
+
+  it("keeps the pin when the headline names neither", () => {
+    const trace = explainPlacement({ ...havanaStory(), title: "The day after" }, refdata);
+    expect(trace.suspect?.headline).toBe("neither");
+    expect(trace.reason).toBe("city-survives");
   });
 });

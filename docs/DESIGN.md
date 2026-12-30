@@ -495,6 +495,34 @@ needs b ≥ 6. If it ships, `explainPlacement` returns the repair only when
 `headline === "rival"`; every other suspect stays as it is. Reported, not
 gating: each shape on its own.
 
+**Result: the gate cleared, and the repair ships (2026-12-30).** Draw
+`jcs7se-891a5b-140`, 96 bundles: 141 eligible distinct suspects, 60 drawn
+(36 country, 24 adm1) plus 20 controls. Claude-judged
+(`judged-jcs7se-891a5b-140-claude.jsonl`).
+
+| | Judgeable pairs | Current right | Repaired right | b / c | McNemar p |
+|---|---|---|---|---|---|
+| **pooled (gate)** | 59 | 20.3% | 71.2% | **36 / 6** | **< 0.0001** |
+| rival-country | 36 | 16.7% | 72.2% | 23 / 3 | 0.0001 |
+| rival-adm1 | 23 | 26.1% | 69.6% | 13 / 3 | 0.021 |
+
+Reported, not gating: the suspects as placed now were 12/59 right, against
+11/16 controls (Fisher p = 0.0005).
+
+The 6 losses:
+- A reverse homonym: a Bengal fire repaired to Narendrapur, *Orissa*.
+- A person's name read as a country: "Jordan the Stallion" placed at Jordan.
+- Two US-policy-on-Cuba stories moved from (mislabelled) Washington to Cuba.
+- A Poundstretcher list moved from Croydon to Gravesend.
+- A Kashmir/Himachal snowfall story moved to "Himachal, Uttaranchal".
+
+`explainPlacement` now returns the repair, with reason `rival-country` /
+`rival-adm1`, when `suspect.headline === "rival"` and a repair exists. Every
+other suspect keeps its pin. That includes "Brush fire on Hawaii's Big Island",
+whose headline names both places, so it stays at Big Island, NY. About 1.3% of
+live pins are re-placed. `PUBLISHED_ACCURACY` is unchanged: these verdicts are
+Claude's, on a stratified draw.
+
 ### Washington DC label (2026-12-30)
 
 GDELT names its Washington DC feature (531871, at 38.895, -77.036, adm1
